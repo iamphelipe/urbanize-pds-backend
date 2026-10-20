@@ -1,0 +1,110 @@
+name: Backend Security Gate
+
+on:
+  push:
+    branches:
+      - main
+      - developer
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+      - developer
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security-check:
+    name: Dependencies, build and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: urbanize_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d urbanize_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      PORT: "3333"
+      DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/urbanize_test?schema=urbanize_test"
+      JWT_SECRET: "ci_only_secret_with_more_than_32_characters"
+      JWT_EXPIRES_IN: "15m"
+      JWT_ISSUER: "urbanize-api"
+      JWT_AUDIENCE: "urbanize-web"
+      EMAIL_VERIFICATION_SECRET: "ci_email_verification_secret_with_more_than_32_characters"
+      PASSWORD_RECOVERY_SECRET: "ci_password_recovery_secret_with_more_than_32_characters"
+      SOCIAL_AUTH_SECRET: "ci_social_auth_secret_with_more_than_32_characters"
+      GOOGLE_AUTH_CLIENT_ID: "ci-google-client-id.apps.googleusercontent.com"
+      MAIL_TRANSPORT: "noop"
+      RESEND_API_KEY: ""
+      MAIL_FROM: ""
+      REFRESH_TOKEN_EXPIRES_DAYS: "7"
+      JSON_BODY_LIMIT: "1mb"
+      WEB_URL: "http://localhost:3000"
+      UPLOADS_DIR: "./uploads"
+      TRUST_PROXY_HOPS: "0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: "24.12.0"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Criar schema isolado de testes
+        run: |
+          docker exec "${{ job.services.postgres.id }}" \
+            psql -v ON_ERROR_STOP=1 -U postgres -d urbanize_test \
+            -c 'CREATE SCHEMA IF NOT EXISTS urbanize_test'
+
+      - name: Run backend security gate
+        run: npm run security:check
+
+      - name: Check pull request whitespace
+        if: github.event_name == 'pull_request'
+        run: git diff --check "origin/${{ github.base_ref }}...HEAD"
+
+  semgrep:
+    name: Semgrep Community Edition
+    needs: security-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Scan backend source
+        run: |
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}:/src:ro" \
+            semgrep/semgrep:1.170.0 \
+            semgrep scan --config p/default --error /src/src

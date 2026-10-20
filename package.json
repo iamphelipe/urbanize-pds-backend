@@ -1,0 +1,74 @@
+{
+  "name": "urbanize-pds-backend",
+  "private": true,
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "@sentry/node": "^11.4.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "exceljs": "^4.4.0",
+    "expo-server-sdk": "^7.2.0",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.5.2",
+    "google-auth-library": "^11.0.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.3.0",
+    "pdfkit": "^0.20.2",
+    "prisma": "^6.19.3",
+    "resend": "^6.18.1",
+    "sharp": "^0.35.5",
+    "socket.io": "^4.8.1",
+    "swagger-jsdoc": "^6.3.0",
+    "swagger-ui-express": "^5.0.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.1.0",
+    "@types/node": "^24.13.3",
+    "@types/pdfkit": "^0.17.6",
+    "@types/swagger-jsdoc": "^6.0.4",
+    "@types/swagger-ui-express": "^4.1.8",
+    "socket.io-client": "^4.8.1",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.23.1",
+    "typescript": "^6.0.3"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "seed": "ts-node --transpile-only prisma/seed.ts",
+    "build": "tsc && node -e \"require('node:fs').cpSync('src/assets', 'dist/assets', { recursive: true })\"",
+    "typecheck": "tsc --noEmit",
+    "typecheck:test": "tsc -p tsconfig.test.json",
+    "test:db:check": "node -r ts-node/register/transpile-only tests/checkTestDatabase.ts",
+    "test:db:prepare": "node -r ts-node/register/transpile-only tests/prepareTestDatabase.ts",
+    "test:integration": "npm run test:db:prepare && node --test --test-concurrency=1 -r ts-node/register/transpile-only -r ./tests/loadTestEnv.ts tests/departmentFlow.integration.test.ts tests/citizenAccountDeletion.integration.test.ts tests/googleAuth.integration.test.ts tests/citizenEmailChange.integration.test.ts tests/passwordRecovery.integration.test.ts tests/support.integration.test.ts tests/municipalityRegions.integration.test.ts tests/visitorSecurity.integration.test.ts tests/notifications.integration.test.ts tests/pushTokens.integration.test.ts tests/pushDelivery.integration.test.ts tests/mediaStorageOutbox.integration.test.ts tests/secretaryExecution.integration.test.ts tests/appleAuth.integration.test.ts tests/optionalCitizenCpf.integration.test.ts tests/managementReports.integration.test.ts",
+    "test": "npm run typecheck:test && npm run test:integration",
+    "prisma:validate": "prisma validate",
+    "security:dependencies": "npm audit --audit-level=low",
+    "security:production": "npm audit --omit=dev --audit-level=low",
+    "test:unit": "node scripts/pds-run-unit.cjs",
+    "security:check": "npm run security:dependencies && npm run prisma:generate && npm run typecheck:test && npm run build && npm run prisma:validate && npm run test:unit && npm run test:integration && git diff --check",
+    "prisma:generate": "prisma generate",
+    "test:reports": "npm run test:db:prepare && node --test --test-concurrency=1 -r ts-node/register/transpile-only -r ./tests/loadTestEnv.ts tests/managementReports.integration.test.ts"
+  },
+  "prisma": {
+    "seed": "ts-node --transpile-only prisma/seed.ts"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.0",
+    "exceljs": {
+      "uuid": "11.1.1"
+    }
+  },
+  "version": "1.0.0-pds"
+}

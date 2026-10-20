@@ -1,0 +1,24 @@
+node_modules/
+.env
+.env.backup
+cookies.txt
+cookies*.txt
+
+uploads/
+dist/
+.env.test
+
+# Public CA required for strict TLS validation in the production image
+!prisma/.supabase-ca.crt
+
+# Configurações e dados locais
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+.pds-local/

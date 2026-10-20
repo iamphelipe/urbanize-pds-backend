@@ -1,0 +1,31 @@
+# Git e configuracoes locais
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Dependencias e compilacao local
+node_modules
+dist
+coverage
+
+# Imagens dos cidadaos
+uploads
+
+# Credenciais e certificados locais
+**/*.pem
+**/*.crt
+**/*.key
+**/*.p12
+**/*.pfx
+!prisma/.supabase-ca.crt
+
+# Arquivos temporarios
+*.log
+*.tmp
+.DS_Store
+
+# Relatorios e testes locais
+reports
+tests

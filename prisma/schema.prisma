@@ -1,0 +1,965 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CITIZEN
+  MANAGER
+  DEPARTMENT_MANAGER
+  EXECUTOR
+  ADMIN
+}
+
+enum UserAccountStatus {
+  ACTIVE
+  DELETION_PENDING
+}
+
+enum AuthProvider {
+  GOOGLE
+  APPLE
+}
+
+enum SocialAuthFlow {
+  REGISTRATION
+  ACCOUNT_LINK
+}
+
+enum CitizenAccountDeletionStatus {
+  PENDING_CONFIRMATION
+  SCHEDULED
+  PROCESSING
+  CANCELED
+}
+
+enum ServiceRequestStatus {
+  RECEIVED
+  IN_ANALYSIS
+  FORWARDED_TO_DEPARTMENT
+  TEAM_ASSIGNED
+  ASSIGNED_TO_EXECUTOR
+  IN_PROGRESS
+  WAITING_DEPARTMENT_VALIDATION
+  COMPLETED
+  RETURNED
+  CANCELED
+}
+
+enum ServiceRequestPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum NotificationType {
+  SERVICE_REQUEST_CREATED
+  SERVICE_REQUEST_ROUTED
+  SERVICE_REQUEST_EXECUTOR_ASSIGNED
+  SERVICE_REQUEST_STATUS_CHANGED
+  SERVICE_REQUEST_PRIORITY_CHANGED
+  SERVICE_REQUEST_COMPLETION_SUBMITTED
+  SERVICE_REQUEST_COMPLETION_REJECTED
+}
+
+enum PushPlatform {
+  IOS
+  ANDROID
+}
+
+enum PushDeliveryStatus {
+  PENDING
+  PROCESSING
+  TICKETED
+  PROVIDER_ACCEPTED
+  FAILED
+  SKIPPED
+}
+
+enum NotificationEmailDeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum MediaStorageOperation {
+  ROLLBACK_UPLOAD
+  DELETE_OBJECT
+}
+
+enum MediaStorageTaskStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+enum ServiceRequestCompletionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ServiceRequestCompletionOrigin {
+  EXECUTOR
+  SECRETARY
+  THIRD_PARTY
+  SECRETARY_AND_THIRD_PARTY
+}
+
+enum ServiceRequestCompletionApprovalMethod {
+  MANUAL_REVIEW
+  SECRETARY_DECLARATION
+}
+
+enum MunicipalityStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum MunicipalityRegionType {
+  SEAT
+  DISTRICT
+  RURAL_AREA
+  OTHER
+}
+
+enum SupportTicketScope {
+  PLATFORM
+  MUNICIPAL_SERVICE
+}
+
+enum SupportTicketCategory {
+  ACCOUNT_ACCESS
+  ACCOUNT_DATA
+  TECHNICAL_ERROR
+  SERVICE_REQUEST_DELAY
+  SERVICE_REQUEST_EXECUTION
+  SERVICE_REQUEST_RESULT
+  MUNICIPAL_GENERAL
+  OTHER
+}
+
+enum SupportTicketStatus {
+  NEW
+  IN_PROGRESS
+  WAITING_CITIZEN
+  RESOLVED
+  CLOSED
+  CANCELED
+}
+
+enum SupportTicketOwnerType {
+  ADMIN
+  MUNICIPALITY
+  DEPARTMENT
+}
+
+enum SupportMessageVisibility {
+  PUBLIC
+  INTERNAL
+}
+
+enum SupportMessageType {
+  USER
+  SYSTEM
+}
+
+enum SupportTicketEventType {
+  CREATED
+  CLAIMED
+  STATUS_CHANGED
+  TRANSFERRED
+}
+
+model User {
+  id              String            @id @default(uuid())
+  name            String
+  email           String            @unique
+  password        String?
+  phone           String?
+  cpf             String?           @unique
+  birthDate       DateTime?
+  role            UserRole          @default(CITIZEN)
+  isActive        Boolean           @default(true)
+  accountStatus   UserAccountStatus @default(ACTIVE)
+  sessionVersion  Int               @default(0)
+  emailVerifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  serviceRequests          ServiceRequest[]        @relation("CitizenServiceRequests")
+  forwardedServiceRequests ServiceRequest[]        @relation("ForwardedServiceRequests")
+  validatedServiceRequests ServiceRequest[]        @relation("ValidatedServiceRequests")
+  serviceRequestHistories  ServiceRequestHistory[]
+
+  municipalityId String?
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id])
+
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  executorAssignments   ServiceRequestExecutor[] @relation("ExecutorAssignments")
+  assignedByAssignments ServiceRequestExecutor[] @relation("AssignedBy")
+
+  serviceRequestCompletions         ServiceRequestCompletion[] @relation("CompletionExecutor")
+  reviewedServiceRequestCompletions ServiceRequestCompletion[] @relation("CompletionReviewer")
+  submittedServiceRequestCompletions ServiceRequestCompletion[] @relation("CompletionSubmitter")
+  responsibleServiceRequestCompletions ServiceRequestCompletion[] @relation("CompletionResponsibleSecretary")
+  secretaryExecutionRequests ServiceRequest[] @relation("SecretaryExecutionRequests")
+  notifications                     Notification[]
+  pushTokens                        PushToken[]
+
+  refreshTokens    RefreshToken[]
+  passwordRecovery PasswordRecovery?
+  authIdentities   UserAuthIdentity[]
+
+  pendingSocialAuthentications PendingSocialAuthentication[] @relation("PendingSocialAuthenticationTarget")
+
+  pendingEmailChange PendingCitizenEmailChange?
+
+  citizenAddress CitizenAddress?
+
+  citizenAccountDeletion CitizenAccountDeletion?
+
+  createdSupportTickets  SupportTicket[]            @relation("SupportTicketCitizen")
+  assignedSupportTickets SupportTicket[]            @relation("SupportTicketAssignee")
+  supportMessages        SupportMessage[]
+  supportTransfers       SupportTicketTransfer[]    @relation("SupportTransferActor")
+  supportEvents          SupportTicketEvent[]       @relation("SupportEventActor")
+  supportReadReceipts    SupportTicketReadReceipt[]
+
+  @@index([municipalityId])
+  @@index([departmentId])
+}
+
+model PasswordRecovery {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  codeHash          String
+  attempts          Int      @default(0)
+  codeExpiresAt     DateTime
+  resendAvailableAt DateTime
+
+  resetTokenHash      String?   @unique
+  resetTokenExpiresAt DateTime?
+  verifiedAt          DateTime?
+  usedAt              DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([codeExpiresAt])
+  @@index([resetTokenExpiresAt])
+}
+
+model PendingCitizenRegistration {
+  id                String    @id @default(uuid())
+  name              String
+  email             String    @unique
+  hashedPassword    String
+  phone             String?
+  cpf               String?   @unique
+  birthDate         DateTime?
+  codeHash          String
+  attempts          Int       @default(0)
+  expiresAt         DateTime
+  resendAvailableAt DateTime
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([expiresAt])
+}
+
+model UserAuthIdentity {
+  id              String       @id @default(uuid())
+  provider        AuthProvider
+  providerSubject String
+  providerEmail   String?
+  providerRefreshTokenEncrypted String?
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([provider, providerSubject])
+  @@unique([userId, provider])
+  @@index([userId])
+}
+
+model PendingSocialAuthentication {
+  id                    String         @id @default(uuid())
+  provider              AuthProvider
+  providerSubject       String
+  providerEmail         String
+  providerName          String?
+  providerRefreshTokenEncrypted String?
+  flow                  SocialAuthFlow
+  continuationTokenHash String         @unique
+  verificationCodeHash  String?
+  attempts              Int            @default(0)
+  expiresAt             DateTime
+  resendAvailableAt     DateTime?
+  targetUserId          String?
+  targetUser            User?          @relation("PendingSocialAuthenticationTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  @@unique([provider, providerSubject])
+  @@index([providerEmail])
+  @@index([targetUserId])
+  @@index([expiresAt])
+}
+
+model PendingCitizenEmailChange {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  newEmail          String
+  codeHash          String
+  attempts          Int      @default(0)
+  expiresAt         DateTime
+  resendAvailableAt DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([newEmail])
+  @@index([expiresAt])
+}
+
+model CitizenAccountDeletion {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  status CitizenAccountDeletionStatus @default(PENDING_CONFIRMATION)
+
+  codeHash          String?
+  attempts          Int       @default(0)
+  codeExpiresAt     DateTime?
+  resendAvailableAt DateTime?
+
+  confirmedAt  DateTime?
+  scheduledFor DateTime?
+
+  reactivationTokenHash String?   @unique
+  reactivationExpiresAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([codeExpiresAt])
+  @@index([status, scheduledFor])
+}
+
+model CitizenAddress {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  label String?
+
+  street   String
+  number   String?
+  noNumber Boolean @default(false)
+
+  complement   String?
+  noComplement Boolean @default(false)
+
+  district String
+  city     String
+  state    String
+  zipCode  String?
+
+  latitude  Decimal?
+  longitude Decimal?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([city])
+  @@index([district])
+  @@index([state])
+}
+
+model ServiceRequest {
+  id              String  @id @default(uuid())
+  clientRequestId String? @unique
+  description     String
+  latitude        Decimal
+  longitude       Decimal
+
+  street     String
+  district   String
+  complement String?
+  city       String
+  state      String
+  zipCode    String?
+
+  status       ServiceRequestStatus   @default(RECEIVED)
+  categoryId   String?
+  categoryName String                 @default("Outros")
+  category     ServiceCategory?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  priority     ServiceRequestPriority @default(NORMAL)
+
+  citizenId String?
+  citizen   User?   @relation("CitizenServiceRequests", fields: [citizenId], references: [id], onDelete: SetNull)
+
+  executors ServiceRequestExecutor[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  histories ServiceRequestHistory[]
+  images    ServiceRequestImage[]
+
+  municipalityId String?
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id])
+
+  municipalityRegionId String?
+  municipalityRegion   MunicipalityRegion? @relation(fields: [municipalityRegionId], references: [id], onDelete: SetNull)
+
+  departmentId           String?
+  department             Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  forwardedById          String?
+  forwardedBy            User?       @relation("ForwardedServiceRequests", fields: [forwardedById], references: [id], onDelete: Restrict)
+  forwardedAt            DateTime?
+  completedValidatedById String?
+  completedValidatedBy   User?       @relation("ValidatedServiceRequests", fields: [completedValidatedById], references: [id], onDelete: Restrict)
+  completedValidatedAt   DateTime?
+  returnedReason         String?
+  secretaryExecutorId String?
+  secretaryExecutor User? @relation("SecretaryExecutionRequests", fields: [secretaryExecutorId], references: [id], onDelete: Restrict)
+  secretaryExecutionStartedAt DateTime?
+
+  completions    ServiceRequestCompletion[]
+  supportTickets SupportTicket[]
+  emailDeliveries NotificationEmailDelivery[]
+
+  @@index([citizenId])
+  @@index([status])
+  @@index([categoryId])
+  @@index([city])
+  @@index([district])
+  @@index([createdAt])
+  @@index([municipalityId])
+  @@index([municipalityRegionId])
+  @@index([departmentId])
+  @@index([forwardedById])
+  @@index([completedValidatedById])
+}
+
+model ServiceRequestHistory {
+  id               String                @id @default(uuid())
+  serviceRequestId String
+  oldStatus        ServiceRequestStatus?
+  newStatus        ServiceRequestStatus
+  note             String?
+  changedById      String?
+  createdAt        DateTime              @default(now())
+
+  serviceRequest ServiceRequest @relation(fields: [serviceRequestId], references: [id])
+  changedBy      User?          @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@map("service_request_histories")
+}
+
+model ServiceRequestImage {
+  id       String @id @default(uuid())
+  imageUrl String
+
+  serviceRequestId String
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([imageUrl])
+  @@map("service_request_images")
+}
+
+model Municipality {
+  id     String             @id @default(uuid())
+  name   String
+  state  String
+  status MunicipalityStatus @default(ACTIVE)
+
+  users             User[]
+  requests          ServiceRequest[]
+  departments       Department[]
+  serviceCategories ServiceCategory[]
+  regions           MunicipalityRegion[]
+  supportTickets    SupportTicket[]
+  notifications     Notification[]
+  thirdPartyProviders ThirdPartyProvider[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([name, state])
+}
+
+model MunicipalityRegion {
+  id             String                 @id @default(uuid())
+  name           String
+  normalizedName String
+  type           MunicipalityRegionType
+  isActive       Boolean                @default(true)
+
+  municipalityId String
+  municipality   Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+
+  serviceRequests ServiceRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([municipalityId, normalizedName])
+  @@index([municipalityId, isActive])
+  @@index([municipalityId, type])
+}
+
+model Department {
+  id                String            @id @default(uuid())
+  name              String
+  description       String?
+  isActive          Boolean           @default(true)
+  municipalityId    String
+  municipality      Municipality      @relation(fields: [municipalityId], references: [id], onDelete: Restrict)
+  users             User[]
+  serviceRequests   ServiceRequest[]
+  serviceCategories ServiceCategory[]
+  supportTickets    SupportTicket[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@unique([municipalityId, name])
+  @@index([municipalityId, isActive])
+}
+
+model ServiceRequestExecutor {
+  id String @id @default(uuid())
+
+  serviceRequestId String
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id])
+
+  executorId String
+  executor   User   @relation("ExecutorAssignments", fields: [executorId], references: [id])
+
+  assignedById String
+  assignedBy   User   @relation("AssignedBy", fields: [assignedById], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@unique([serviceRequestId, executorId])
+  @@index([serviceRequestId])
+  @@index([executorId])
+  @@index([assignedById])
+}
+
+model ServiceRequestCompletion {
+  id               String                         @id @default(uuid())
+  serviceRequestId String
+  attemptNumber    Int                            @default(1)
+  executorId       String?
+  submittedById    String?
+  responsibleSecretaryId String?
+  origin ServiceRequestCompletionOrigin @default(EXECUTOR)
+  approvalMethod ServiceRequestCompletionApprovalMethod @default(MANUAL_REVIEW)
+  performedAt DateTime?
+  thirdPartyProviderId String?
+  executionSnapshot Json?
+  externalReference String?
+  status           ServiceRequestCompletionStatus @default(PENDING)
+  note             String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  rejectionReason  String?
+  createdAt        DateTime                       @default(now())
+
+  serviceRequest ServiceRequest                  @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  executor       User?                           @relation("CompletionExecutor", fields: [executorId], references: [id], onDelete: Restrict)
+  submittedBy User? @relation("CompletionSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  responsibleSecretary User? @relation("CompletionResponsibleSecretary", fields: [responsibleSecretaryId], references: [id], onDelete: Restrict)
+  thirdPartyProvider ThirdPartyProvider? @relation(fields: [thirdPartyProviderId], references: [id], onDelete: Restrict)
+  reviewedBy     User?                           @relation("CompletionReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  images         ServiceRequestCompletionImage[]
+
+  @@unique([serviceRequestId, attemptNumber])
+  @@index([serviceRequestId, status])
+  @@index([executorId])
+  @@index([reviewedById])
+  @@index([submittedById])
+  @@index([responsibleSecretaryId])
+  @@index([thirdPartyProviderId])
+  @@map("service_request_completions")
+}
+
+/// Cadastro municipal de terceiros, sem conta ou credenciais de acesso.
+model ThirdPartyProvider {
+  id String @id @default(uuid())
+  municipalityId String
+  municipality Municipality @relation(fields: [municipalityId], references: [id], onDelete: Restrict)
+  name String
+  document String?
+  createdAt DateTime @default(now())
+  completions ServiceRequestCompletion[]
+
+  @@index([municipalityId, name])
+  @@map("third_party_providers")
+}
+
+model ServiceRequestCompletionImage {
+  id           String   @id @default(uuid())
+  completionId String
+  imageUrl     String
+  createdAt    DateTime @default(now())
+
+  completion ServiceRequestCompletion @relation(fields: [completionId], references: [id], onDelete: Cascade)
+
+  @@index([imageUrl])
+  @@map("service_request_completion_images")
+}
+
+/// RLS and active-object uniqueness are enforced by custom migration SQL.
+model MediaStorageTask {
+  id        String                 @id @default(uuid())
+  operation MediaStorageOperation
+  status    MediaStorageTaskStatus @default(PENDING)
+
+  bucket    String
+  objectKey String
+
+  attemptCount  Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+
+  leaseToken     String?
+  leaseExpiresAt DateTime?
+
+  lastErrorCode String?
+  completedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([status, leaseExpiresAt])
+  @@index([bucket, objectKey])
+  @@map("media_storage_tasks")
+}
+
+/// RLS is enabled by custom migration SQL.
+model MediaStorageOrphanObservation {
+  id        String @id @default(uuid())
+  bucket    String
+  objectKey String
+
+  firstSeenAt     DateTime
+  lastSeenAt      DateTime
+  observationCount Int      @default(1)
+  confirmedAt     DateTime?
+  resolvedAt      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([bucket, objectKey])
+  @@index([resolvedAt, confirmedAt])
+  @@map("media_storage_orphan_observations")
+}
+
+model Notification {
+  id             String           @id @default(uuid())
+  userId         String
+  municipalityId String?
+  type           NotificationType
+  title          String
+  message        String
+  data           Json?
+  readAt         DateTime?
+  createdAt      DateTime         @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  municipality Municipality? @relation(fields: [municipalityId], references: [id], onDelete: SetNull)
+  pushDeliveries PushDelivery[]
+
+  emailDelivery NotificationEmailDelivery?
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@index([municipalityId, createdAt])
+  @@map("notifications")
+}
+
+model NotificationEmailDelivery {
+  id String @id @default(uuid())
+  notificationId String @unique
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  serviceRequestId String
+  serviceRequest ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  departmentId String
+
+  recipientEmail String
+  senderEmail String
+  subject String
+  text String
+  html String
+
+  status NotificationEmailDeliveryStatus @default(PENDING)
+  attemptCount Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  leaseToken String?
+  leaseExpiresAt DateTime?
+  lastErrorCode String?
+  providerMessageId String?
+  completedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([leaseExpiresAt])
+  @@index([serviceRequestId])
+  @@map("notification_email_deliveries")
+}
+
+model PushToken {
+  id            String       @id @default(uuid())
+  userId        String
+  expoPushToken String       @unique
+  platform      PushPlatform
+  isActive      Boolean      @default(true)
+  lastSeenAt    DateTime     @default(now())
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushDeliveries PushDelivery[]
+
+  @@index([userId, isActive])
+  @@index([isActive, lastSeenAt])
+  @@map("push_tokens")
+}
+
+model PushDelivery {
+  id String @id @default(uuid())
+
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  pushTokenId String
+  pushToken   PushToken @relation(fields: [pushTokenId], references: [id], onDelete: Cascade)
+
+  userId String
+
+  status        PushDeliveryStatus @default(PENDING)
+  attemptCount  Int                @default(0)
+  nextAttemptAt DateTime           @default(now())
+
+  ticketId      String?   @unique
+  ticketedAt    DateTime?
+  receiptCheckAt DateTime?
+  receiptAttempts Int      @default(0)
+
+  lockedUntil DateTime?
+
+  lastErrorCode    String?
+  lastErrorMessage String?
+  completedAt      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([notificationId, pushTokenId])
+  @@index([status, nextAttemptAt])
+  @@index([status, receiptCheckAt])
+  @@index([lockedUntil])
+  @@index([userId])
+  @@map("push_deliveries")
+}
+
+model RefreshToken {
+  id        String @id @default(uuid())
+  tokenHash String
+  userId    String
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([tokenHash])
+}
+
+model ServiceCategory {
+  id             String  @id @default(uuid())
+  name           String
+  normalizedName String
+  description    String?
+  isActive       Boolean @default(true)
+
+  municipalityId  String
+  municipality    Municipality     @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  departmentId    String
+  department      Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  serviceRequests ServiceRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([departmentId, normalizedName])
+  @@index([municipalityId, isActive])
+  @@index([departmentId, isActive])
+}
+
+model SupportTicket {
+  id       String @id @default(uuid())
+  protocol String @unique
+
+  scope    SupportTicketScope
+  category SupportTicketCategory
+  status   SupportTicketStatus   @default(NEW)
+
+  ownerType SupportTicketOwnerType
+
+  citizenId String?
+  citizen   User?   @relation("SupportTicketCitizen", fields: [citizenId], references: [id], onDelete: SetNull)
+
+  municipalityId String?
+  municipality   Municipality? @relation(fields: [municipalityId], references: [id], onDelete: Restrict)
+
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  serviceRequestId String?
+  serviceRequest   ServiceRequest? @relation(fields: [serviceRequestId], references: [id], onDelete: SetNull)
+
+  assignedToId String?
+  assignedTo   User?   @relation("SupportTicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  lastMessageAt DateTime  @default(now())
+  resolvedAt    DateTime?
+  closedAt      DateTime?
+  canceledAt    DateTime?
+
+  messages     SupportMessage[]
+  transfers    SupportTicketTransfer[]
+  events       SupportTicketEvent[]
+  readReceipts SupportTicketReadReceipt[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([citizenId, updatedAt])
+  @@index([ownerType, status, updatedAt])
+  @@index([municipalityId, status, updatedAt])
+  @@index([departmentId, status, updatedAt])
+  @@index([serviceRequestId])
+  @@index([assignedToId])
+  @@map("support_tickets")
+}
+
+model SupportMessage {
+  id       String        @id @default(uuid())
+  ticketId String
+  ticket   SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  senderId String?
+  sender   User?   @relation(fields: [senderId], references: [id], onDelete: SetNull)
+
+  content         String
+  visibility      SupportMessageVisibility @default(PUBLIC)
+  type            SupportMessageType       @default(USER)
+  senderRole      UserRole?
+  senderLabel     String?
+  clientMessageId String?
+  createdAt       DateTime                 @default(now())
+
+  @@unique([senderId, clientMessageId])
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
+}
+
+model SupportTicketTransfer {
+  id       String        @id @default(uuid())
+  ticketId String
+  ticket   SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  fromOwnerType    SupportTicketOwnerType
+  fromDepartmentId String?
+  toOwnerType      SupportTicketOwnerType
+  toDepartmentId   String?
+  reason           String
+
+  transferredById String?
+  transferredBy   User?   @relation("SupportTransferActor", fields: [transferredById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@index([transferredById])
+  @@map("support_ticket_transfers")
+}
+
+model SupportTicketReadReceipt {
+  id       String        @id @default(uuid())
+  ticketId String
+  ticket   SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  lastReadAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([ticketId, userId])
+  @@index([userId, updatedAt])
+  @@map("support_ticket_read_receipts")
+}
+
+model SupportTicketEvent {
+  id       String        @id @default(uuid())
+  ticketId String
+  ticket   SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  type       SupportTicketEventType
+  fromStatus SupportTicketStatus?
+  toStatus   SupportTicketStatus?
+  metadata   Json?
+
+  actorId String?
+  actor   User?   @relation("SupportEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@index([actorId])
+  @@map("support_ticket_events")
+}
+
+model AppleAuthenticationChallenge {
+  tokenHash String @id
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+
+model AppleTokenRevocationTask {
+  id String @id @default(uuid())
+  tokenEncrypted String @unique
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  @@index([nextAttemptAt])
+}
