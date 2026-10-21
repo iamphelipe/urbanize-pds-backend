@@ -194,14 +194,6 @@ const envSchema = z
       });
     }
 
-    if (values.NODE_ENV === "production" && !values.GOOGLE_AUTH_CLIENT_ID) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["GOOGLE_AUTH_CLIENT_ID"],
-        message: "GOOGLE_AUTH_CLIENT_ID é obrigatório em produção",
-      });
-    }
-
     if (
       values.NODE_ENV === "production" &&
       values.IMAGE_STORAGE_PROVIDER === "local" &&
