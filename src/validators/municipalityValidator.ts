@@ -1,4 +1,11 @@
 import { z } from "zod";
+import { BRAZILIAN_STATES } from "../constants/brazilianStates";
+
+const municipalityStateSchema = z.string().trim().toUpperCase().pipe(
+  z.enum(BRAZILIAN_STATES, {
+    error: "UF inválida. Selecione um estado brasileiro ou o Distrito Federal.",
+  }),
+);
 
 export const createMunicipalitySchema = z.object({
   name: z
@@ -6,12 +13,12 @@ export const createMunicipalitySchema = z.object({
     .trim()
     .min(2, "Nome da prefeitura/cidade é obrigatório")
     .max(120),
-  state: z.string().trim().length(2, "Estado deve ter 2 letras"),
+  state: municipalityStateSchema,
 });
 
 export const updateMunicipalitySchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
-  state: z.string().trim().length(2).optional(),
+  state: municipalityStateSchema.optional(),
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
 });
 
@@ -28,11 +35,7 @@ export const municipalityAvailabilityQuerySchema = z.object({
     .trim()
     .min(2, "Cidade é obrigatória")
     .max(120, "Cidade deve ter no máximo 120 caracteres"),
-  state: z
-    .string()
-    .trim()
-    .length(2, "Estado deve ter 2 letras")
-    .transform((value) => value.toUpperCase()),
+  state: municipalityStateSchema,
 });
 
 export const municipalityIdParamSchema = z.object({
