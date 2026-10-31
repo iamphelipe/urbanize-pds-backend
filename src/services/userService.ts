@@ -469,6 +469,7 @@ async function listUsersService({
         email: true,
         phone: true,
         cpf: true,
+        birthDate: true,
         role: true,
         isActive: true,
         municipalityId: true,
