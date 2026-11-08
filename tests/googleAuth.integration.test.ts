@@ -1,3 +1,4 @@
+import { cpfFixture } from "./cpfFixture";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -85,7 +86,7 @@ function createFixture(label: string): GoogleFixture {
       email: `${fixtureEmailPrefix}${label}.${suffix}@test.local`,
       name: `Cidadão Google ${suffix}`,
     },
-    cpf: `29900000${suffix}`,
+    cpf: cpfFixture(`299000${suffix}`),
   };
 }
 

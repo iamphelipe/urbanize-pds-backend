@@ -439,7 +439,7 @@ export const coreOpenApi = {
             cpf: {
               type: "string",
               pattern: "^[0-9]{11}$",
-              description: "Opcional. O cidadão pode usar o aplicativo sem informar CPF.",
+              description: "Opcional. Quando informado, deve ter 11 dígitos e dígitos verificadores válidos.",
             },
             birthDate: {
               type: "string",
@@ -683,7 +683,7 @@ export const coreOpenApi = {
             cpf: {
               type: "string",
               pattern: "^[0-9]{11}$",
-              description: "Opcional. O cidadão pode usar o aplicativo sem informar CPF.",
+              description: "Opcional. Quando informado, deve ter 11 dígitos e dígitos verificadores válidos.",
             },
             birthDate: {
               type: "string",
@@ -957,7 +957,11 @@ export const coreOpenApi = {
             email: { type: "string", format: "email", maxLength: 180 },
             password: passwordSchema,
             phone: { type: "string", maxLength: 20 },
-            cpf: { type: "string", pattern: "^[0-9]{11}$" },
+            cpf: {
+              type: "string",
+              pattern: "^[0-9]{11}$",
+              description: "CPF com 11 dígitos e dígitos verificadores válidos.",
+            },
             birthDate: { type: "string", format: "date" },
             municipalityId: { type: "string", format: "uuid" },
           },

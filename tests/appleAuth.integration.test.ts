@@ -1,3 +1,4 @@
+import { cpfFixture } from "./cpfFixture";
 import "./appleTestConfig";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
@@ -24,7 +25,7 @@ let baseUrl: string;
 let seq = 0;
 let exchangeCount = 0;
 const emailPrefix = "apple-auth-test.";
-const newCpf = () => `911${String(++seq).padStart(8, "0")}`;
+const newCpf = () => cpfFixture(`911${String(++seq).padStart(6, "0")}`);
 
 function signedToken(nonce: string, subject: string, email: string, claims: Record<string, unknown> = {}, options: jwt.SignOptions = {}) {
   return jwt.sign({ nonce, email, email_verified: "true", ...claims }, keys.privateKey, {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cpfSchema } from "./cpfValidator";
 import { newPasswordSchema } from "./passwordValidator";
 
 const creationEmailSchema = z
@@ -18,10 +19,7 @@ export const createManagerSchema = z
     email: creationEmailSchema,
     password: newPasswordSchema,
     phone: z.string().trim().max(20).optional(),
-    cpf: z
-      .string()
-      .trim()
-      .regex(/^\d{11}$/, "CPF invalido"),
+    cpf: cpfSchema,
     birthDate: z.string().date().optional(),
     municipalityId: z.string().uuid("Prefeitura invalida"),
   })

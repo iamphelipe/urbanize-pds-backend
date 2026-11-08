@@ -1,3 +1,4 @@
+import { cpfFixture } from "./cpfFixture";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -950,7 +951,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
       "cidadao.dezoito.anos@test.local",
     ];
 
-    const fixtureCpfs = ["19999999994", "19999999995", "19999999996"];
+    const fixtureCpfs = [cpfFixture("199999994"), cpfFixture("199999995"), cpfFixture("199999996")];
 
     const basePayload = {
       name: "Cidadão Maioridade",
@@ -1054,7 +1055,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
 
   it("confirma o e-mail antes de criar o cidadão e inicia a sessão mobile", async () => {
     const email = "cidadao.verificacao.email@test.local";
-    const cpf = "19999999991";
+    const cpf = cpfFixture("199999991");
     const password = "EmailSeguro@123";
     const verificationCode = "123456";
 
@@ -1234,7 +1235,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
 
   it("bloqueia o código após cinco tentativas inválidas", async () => {
     const email = "cidadao.verificacao.tentativas@test.local";
-    const cpf = "19999999992";
+    const cpf = cpfFixture("199999992");
     const password = "TentativasSeguro@123";
     const correctCode = "123456";
 
@@ -1340,7 +1341,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
 
   it("reenvia um código expirado, invalida o anterior e reinicia as tentativas", async () => {
     const email = "cidadao.verificacao.reenvio@test.local";
-    const cpf = "19999999993";
+    const cpf = cpfFixture("199999993");
     const password = "ReenvioSeguro@123";
     const expiredCode = "000000";
     const unknownEmail = "cadastro.inexistente.reenvio@test.local";
@@ -6493,7 +6494,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
         name: "Cadastro Senha Bloqueada",
         email: "senha.bloqueada.cadastro@test.local",
         password: blockedPassword,
-        cpf: "10000000060",
+        cpf: cpfFixture("100000060"),
         birthDate: "2000-01-15",
       }),
     });
@@ -6519,7 +6520,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
         name: "Gestor Senha Bloqueada",
         email: "gestor.senha.bloqueada@test.local",
         password: blockedPassword,
-        cpf: "10000000062",
+        cpf: cpfFixture("100000062"),
         municipalityId: municipalityAId,
       }),
     );
@@ -6592,10 +6593,10 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
     const fixtureEmails = [firstEmail, concurrentEmail];
 
     const fixtureCpfs = [
-      "10000000038",
-      "10000000039",
-      "10000000040",
-      "10000000041",
+      cpfFixture("100000038"),
+      cpfFixture("100000039"),
+      cpfFixture("100000040"),
+      cpfFixture("100000041"),
     ];
 
     const register = (email: string, cpf: string) =>
@@ -6616,7 +6617,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
     try {
       const firstRegistration = await register(
         "Cadastro.Case@Test.Local",
-        "10000000038",
+        cpfFixture("100000038"),
       );
 
       assert.equal(
@@ -6682,7 +6683,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
         JSON.stringify(caseInsensitiveLogin.body),
       );
 
-      const duplicateRegistration = await register(firstEmail, "10000000039");
+      const duplicateRegistration = await register(firstEmail, cpfFixture("100000039"));
 
       assert.equal(
         duplicateRegistration.httpStatus,
@@ -6691,8 +6692,8 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
       );
 
       const concurrentResults = await Promise.all([
-        register("Cadastro.Concorrente@Test.Local", "10000000040"),
-        register(concurrentEmail, "10000000041"),
+        register("Cadastro.Concorrente@Test.Local", cpfFixture("100000040")),
+        register(concurrentEmail, cpfFixture("100000041")),
       ]);
 
       assert.deepEqual(
@@ -7155,6 +7156,36 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
     }
   });
 
+  it("rejeita CPF inválido nas três criações administrativas sem gravar usuários", async () => {
+    const password = "frase administrativa segura";
+    const admin = await createUser({
+      name: "Administrador de Teste CPF",
+      email: "admin.validacao.cpf@test.local",
+      cpf: cpfFixture("100000065"),
+      role: UserRole.ADMIN,
+    }, await hashPassword(password), password);
+    const adminSession = await loginWithSession(admin);
+    const routes = [
+      ["/api/users/managers", adminSession.accessToken, { municipalityId: municipalityAId }],
+      [`/api/departments/${departmentA1Id}/managers`, managerAToken, {}],
+      ["/api/users/executors", departmentManagerA1Token, {}],
+    ] as const;
+
+    for (const [index, [path, token, extra]] of routes.entries()) {
+      const email = `cpf-invalido-${index}@test.local`;
+      const result = await api(path, jsonOptions("POST", token, {
+        name: "Usuário com CPF inválido",
+        email,
+        password,
+        cpf: "52998224726",
+        ...extra,
+      }));
+      assert.equal(result.httpStatus, 400, JSON.stringify(result.body));
+      assert.ok(result.body.errors.some((issue: { field: string }) => issue.field === "cpf"));
+      assert.equal(await prisma.user.count({ where: { email } }), 0);
+    }
+  });
+
   it("normaliza identidades nas criações administrativas", async () => {
     const password = "frase administrativa segura";
     const passwordHash = await hashPassword(password);
@@ -7178,7 +7209,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
         name: "Gestor com E-mail Normalizado",
         email: "Gestor.Normalizado@Test.Local",
         password,
-        cpf: "10000000043",
+        cpf: cpfFixture("100000043"),
         municipalityId: municipalityAId,
       }),
     );
@@ -7196,7 +7227,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
         name: "Gestor Duplicado",
         email: "gestor.normalizado@test.local",
         password,
-        cpf: "10000000044",
+        cpf: cpfFixture("100000044"),
         municipalityId: municipalityAId,
       }),
     );
@@ -7213,7 +7244,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
         name: "Responsável com E-mail Normalizado",
         email: "Responsavel.Normalizado@Test.Local",
         password,
-        cpf: "10000000045",
+        cpf: cpfFixture("100000045"),
       }),
     );
 
@@ -7233,7 +7264,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
         name: "Executor com E-mail Normalizado",
         email: "Executor.Normalizado@Test.Local",
         password,
-        cpf: "10000000046",
+        cpf: cpfFixture("100000046"),
       }),
     );
 

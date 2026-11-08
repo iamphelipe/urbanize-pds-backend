@@ -1,3 +1,4 @@
+import { cpfFixture } from "./cpfFixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
@@ -89,11 +90,15 @@ describe("CPF opcional do cidadão", { concurrency: false }, () => {
   });
 
   it("continua rejeitando CPF inválido e identidades duplicadas quando informado", async () => {
-    for (const cpf of ["123", "123456789012", "abcdefghijk", 12345678901]) {
-      assert.equal((await request("/auth/register", registration(`${prefix}invalid-${randomUUID()}@test.local`, { cpf }))).status, 400);
+    for (const cpf of ["123", "123456789012", "abcdefghijk", 12345678901, "11111111111", "52998224726"]) {
+      const email = `${prefix}invalid-${randomUUID()}@test.local`;
+      const result = await request("/auth/register", registration(email, { cpf }));
+      assert.equal(result.status, 400);
+      assert.ok(result.body.errors.some((issue: { field: string }) => issue.field === "cpf"));
+      assert.equal(await prisma.pendingCitizenRegistration.count({ where: { email } }), 0);
     }
     const email = `${prefix}with-cpf@test.local`;
-    const cpf = "93300000002";
+    const cpf = cpfFixture("933000002");
     assert.equal((await request("/auth/register", registration(email, { cpf }))).status, 201);
     assert.equal((await request("/auth/register", registration(`${prefix}pending-conflict@test.local`, { cpf }))).status, 429);
     assert.equal(await prisma.pendingCitizenRegistration.count({ where: { cpf } }), 1);
@@ -101,6 +106,21 @@ describe("CPF opcional do cidadão", { concurrency: false }, () => {
     assert.equal((await request("/auth/register", registration(`${prefix}user-conflict@test.local`, { cpf }))).status, 409);
     assert.equal((await request("/auth/register", registration(email))).status, 409);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { email } })).cpf, cpf);
+  });
+
+  it("não efetiva cadastro pendente com CPF inválido anterior à validação", async () => {
+    const email = `${prefix}legacy-pending@test.local`;
+    const code = "123456";
+    assert.equal((await request("/auth/register", registration(email))).status, 201);
+    await prisma.pendingCitizenRegistration.update({
+      where: { email },
+      data: { cpf: "11111111111", codeHash: hashEmailVerificationCode(email, code) },
+    });
+
+    const result = await request("/auth/mobile/verify-email", { email, code });
+    assert.equal(result.status, 400);
+    assert.match(result.body.message, /CPF inválido/);
+    assert.equal(await prisma.user.count({ where: { email } }), 0);
   });
 
   it("permite repetir cadastro pendente sem CPF preservando senha e cooldown", async () => {
@@ -125,8 +145,10 @@ describe("CPF opcional do cidadão", { concurrency: false }, () => {
       assert.equal(flow.nextStep, "COMPLETE_REGISTRATION");
       if (flow.nextStep !== "COMPLETE_REGISTRATION") throw new Error("Expected registration flow");
       const path = `/auth/mobile/${provider.toLowerCase()}/complete-registration`;
-      const invalid = await request(path, { continuationToken: flow.continuationToken, name: identity.name, birthDate: "1990-01-01", cpf: "123" });
+      const invalid = await request(path, { continuationToken: flow.continuationToken, name: identity.name, birthDate: "1990-01-01", cpf: "52998224726" });
       assert.equal(invalid.status, 400);
+      assert.ok(invalid.body.errors.some((issue: { field: string }) => issue.field === "cpf"));
+      assert.equal(await prisma.user.count({ where: { email } }), 0);
       const result = await request(path, { continuationToken: flow.continuationToken, name: identity.name, birthDate: "1990-01-01" });
       assert.equal(result.status, 201);
       const user = await prisma.user.findUniqueOrThrow({ where: { email } });
