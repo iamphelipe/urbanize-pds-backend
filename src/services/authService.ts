@@ -15,6 +15,7 @@ import {
 } from "@prisma/client";
 import { env } from "../config/env";
 import { AppError } from "../errors/AppError";
+import { cpfSchema } from "../validators/cpfValidator";
 import {
   createRefreshToken,
   revokeRefreshToken,
@@ -442,6 +443,13 @@ async function verifyCitizenEmailRegistration(email: string, code: string) {
         )
       ) {
         throw new AppError(400, CITIZEN_MINIMUM_AGE_MESSAGE);
+      }
+
+      if (
+        currentPendingRegistration.cpf !== null &&
+        !cpfSchema.safeParse(currentPendingRegistration.cpf).success
+      ) {
+        throw new AppError(400, "CPF inválido. Quando o código expirar, refaça o cadastro.");
       }
 
       const userAlreadyExists = await transaction.user.findFirst({

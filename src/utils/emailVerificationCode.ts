@@ -37,16 +37,18 @@ export function matchesEmailVerificationCode(
   normalizedEmail: string,
   code: string,
   expectedHash: string,
+  currentEmailCode?: string,
 ) {
   if (
     !EMAIL_VERIFICATION_CODE_PATTERN.test(code) ||
+    (currentEmailCode !== undefined && !EMAIL_VERIFICATION_CODE_PATTERN.test(currentEmailCode)) ||
     !SHA256_HEX_PATTERN.test(expectedHash)
   ) {
     return false;
   }
 
   const actualBuffer = Buffer.from(
-    hashEmailVerificationCode(normalizedEmail, code),
+    hashEmailVerificationCode(normalizedEmail, currentEmailCode ? `${currentEmailCode}:${code}` : code),
     "hex",
   );
 

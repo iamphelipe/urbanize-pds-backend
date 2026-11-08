@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { pendingServiceRequestStatuses } from "../constants/serviceRequestStatuses";
 import { AppError } from "../errors/AppError";
 import { reportPeriod } from "../validators/managementReportValidator";
 import type {
@@ -114,6 +115,7 @@ export async function getManagementReport(
 
   // One SQL snapshot; PostgreSQL performs all counts, percentiles and grouping.
   // Related tables only enter through tenant-scoped service requests, with tenant checks on labels/users.
+  const pendingStatuses = Prisma.join(pendingServiceRequestStatuses);
   const query = Prisma.sql`
     WITH scoped AS MATERIALIZED (
       SELECT r.id, r."categoryId", r."categoryName", r.status, r.priority, r."createdAt",
@@ -160,7 +162,7 @@ export async function getManagementReport(
       SELECT b.bucket, COUNT(c.id)::int AS received,
         COUNT(c.id) FILTER (WHERE c.status = 'COMPLETED')::int AS completed,
         COUNT(c.id) FILTER (WHERE c.status = 'IN_PROGRESS')::int AS "inProgress",
-        COUNT(c.id) FILTER (WHERE c.status NOT IN ('COMPLETED','CANCELED','IN_PROGRESS','WAITING_DEPARTMENT_VALIDATION'))::int AS pending,
+        COUNT(c.id) FILTER (WHERE c.status::text IN (${pendingStatuses}))::int AS pending,
         COUNT(c.id) FILTER (WHERE c.status = 'WAITING_DEPARTMENT_VALIDATION')::int AS "awaitingValidation",
         COUNT(c.id) FILTER (WHERE c.status = 'CANCELED')::int AS canceled,
         COUNT(c.id) FILTER (WHERE c.status NOT IN ('COMPLETED','CANCELED'))::int AS open,
@@ -171,7 +173,7 @@ export async function getManagementReport(
       SELECT "departmentId" AS id, department AS name, COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE status = 'COMPLETED')::int AS completed,
         COUNT(*) FILTER (WHERE status = 'IN_PROGRESS')::int AS "inProgress",
-        COUNT(*) FILTER (WHERE status NOT IN ('COMPLETED','CANCELED','IN_PROGRESS','WAITING_DEPARTMENT_VALIDATION'))::int AS pending,
+        COUNT(*) FILTER (WHERE status::text IN (${pendingStatuses}))::int AS pending,
         COUNT(*) FILTER (WHERE status = 'WAITING_DEPARTMENT_VALIDATION')::int AS "awaitingValidation",
         COUNT(*) FILTER (WHERE status NOT IN ('COMPLETED','CANCELED'))::int AS open,
         ROUND(100.0 * COUNT(*) FILTER (WHERE status = 'COMPLETED') / COUNT(*),2) AS "resolutionRate"

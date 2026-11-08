@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma";
 import { ServiceRequestStatus } from "@prisma/client";
+import { pendingServiceRequestStatuses } from "../constants/serviceRequestStatuses";
 
 interface ManagerDashboardStatsParams {
   municipalityId: string;
@@ -9,46 +10,16 @@ async function getManagerDashboardStatsService({
   municipalityId,
 }: ManagerDashboardStatsParams) {
   const [
-    totalRequests,
-    receivedRequests,
-    inProgressRequests,
-    completedRequests,
-    canceledRequests,
+    statusCounts,
     requestsByCategory,
     requestsByDistrict,
     latestRequests,
     municipality,
   ] = await Promise.all([
-    prisma.serviceRequest.count({
+    prisma.serviceRequest.groupBy({
+      by: ["status"],
       where: { municipalityId },
-    }),
-
-    prisma.serviceRequest.count({
-      where: {
-        municipalityId,
-        status: ServiceRequestStatus.RECEIVED,
-      },
-    }),
-
-    prisma.serviceRequest.count({
-      where: {
-        municipalityId,
-        status: ServiceRequestStatus.IN_PROGRESS,
-      },
-    }),
-
-    prisma.serviceRequest.count({
-      where: {
-        municipalityId,
-        status: ServiceRequestStatus.COMPLETED,
-      },
-    }),
-
-    prisma.serviceRequest.count({
-      where: {
-        municipalityId,
-        status: ServiceRequestStatus.CANCELED,
-      },
+      _count: { _all: true },
     }),
 
     prisma.serviceRequest.groupBy({
@@ -106,17 +77,21 @@ async function getManagerDashboardStatsService({
     }),
   ]);
 
+  const countByStatus = new Map(statusCounts.map(({ status, _count }) => [status, _count._all]));
+  const count = (status: ServiceRequestStatus) => countByStatus.get(status) ?? 0;
+
   return {
     municipality: {
       name: municipality?.name ?? "Município não encontrado",
       state: municipality?.state ?? "",
     },
 
-    totalRequests,
-    receivedRequests,
-    inProgressRequests,
-    completedRequests,
-    canceledRequests,
+    totalRequests: statusCounts.reduce((total, item) => total + item._count._all, 0),
+    receivedRequests: count(ServiceRequestStatus.RECEIVED),
+    pendingRequests: pendingServiceRequestStatuses.reduce((total, status) => total + count(status), 0),
+    inProgressRequests: count(ServiceRequestStatus.IN_PROGRESS),
+    completedRequests: count(ServiceRequestStatus.COMPLETED),
+    canceledRequests: count(ServiceRequestStatus.CANCELED),
 
     categories: requestsByCategory.map((item) => ({
       categoryName: item.categoryName,

@@ -6,6 +6,7 @@ import {
   createServiceRequestSchema,
   updateServiceRequestStatusSchema,
   listServiceRequestsQuerySchema,
+  listServiceRequestsQueueQuerySchema,
   listServiceRequestsMapQuerySchema,
   serviceRequestIdParamSchema,
   serviceRequestImageParamSchema,
@@ -161,12 +162,14 @@ async function create(request: Request, response: Response) {
 }
 
 async function list(request: Request, response: Response) {
-  const query = listServiceRequestsQuerySchema.parse(request.query);
+  const query = listServiceRequestsQueueQuerySchema.parse(request.query);
 
   const result = await listServiceRequestsService({
     page: query.page,
     limit: query.limit,
-    status: query.status as ServiceRequestStatus,
+    status: query.status,
+    categoryId: query.categoryId,
+    priority: query.priority,
     city: query.city ? String(query.city) : undefined,
     district: query.district ? String(query.district) : undefined,
     search: query.search ? String(query.search) : undefined,

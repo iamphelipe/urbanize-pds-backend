@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cpfSchema } from "./cpfValidator";
 import { newPasswordSchema, passwordInputSchema } from "./passwordValidator";
 import {
   CITIZEN_MINIMUM_AGE_MESSAGE,
@@ -18,7 +19,7 @@ const optionalCitizenCpfSchema = z.preprocess(
     value === null || (typeof value === "string" && value.trim() === "")
       ? undefined
       : value,
-  z.string().trim().regex(/^\d{11}$/, "CPF invalido").optional(),
+  cpfSchema.optional(),
 );
 
 export const registerSchema = z

@@ -439,7 +439,7 @@ export const coreOpenApi = {
             cpf: {
               type: "string",
               pattern: "^[0-9]{11}$",
-              description: "Opcional. O cidadão pode usar o aplicativo sem informar CPF.",
+              description: "Opcional. Quando informado, deve ter 11 dígitos e dígitos verificadores válidos.",
             },
             birthDate: {
               type: "string",
@@ -683,7 +683,7 @@ export const coreOpenApi = {
             cpf: {
               type: "string",
               pattern: "^[0-9]{11}$",
-              description: "Opcional. O cidadão pode usar o aplicativo sem informar CPF.",
+              description: "Opcional. Quando informado, deve ter 11 dígitos e dígitos verificadores válidos.",
             },
             birthDate: {
               type: "string",
@@ -915,6 +915,54 @@ export const coreOpenApi = {
       },
     },
 
+    "/me/staff-email-change/request-code": {
+      post: {
+        tags: ["Perfil"],
+        summary: "Valida a senha atual e envia códigos para os dois endereços",
+        security: [{ bearerAuth: [] }],
+        "x-roles": ["MANAGER", "DEPARTMENT_MANAGER", "EXECUTOR"],
+        requestBody: jsonRequest({
+          type: "object",
+          required: ["email", "currentPassword"],
+          additionalProperties: false,
+          properties: {
+            email: { type: "string", format: "email", maxLength: 180 },
+            currentPassword: loginPasswordSchema,
+          },
+        }),
+        responses: {
+          "200": sensitiveJsonResponse(myEmailChangeRequestResponse, "Códigos enviados"),
+          ...commonErrors,
+          ...conflictError,
+          ...rateLimitError,
+          ...emailChangeDeliveryError,
+        },
+      },
+    },
+    "/me/staff-email-change/confirm": {
+      post: {
+        tags: ["Perfil"],
+        summary: "Confirma os dois códigos, troca o e-mail e encerra as sessões",
+        security: [{ bearerAuth: [] }],
+        "x-roles": ["MANAGER", "DEPARTMENT_MANAGER", "EXECUTOR"],
+        requestBody: jsonRequest({
+          type: "object",
+          required: ["code", "currentEmailCode"],
+          additionalProperties: false,
+          properties: {
+            code: { type: "string", pattern: "^[0-9]{6}$" },
+            currentEmailCode: { type: "string", pattern: "^[0-9]{6}$" },
+          },
+        }),
+        responses: {
+          "200": sensitiveJsonResponse(myEmailChangeConfirmResponse, "E-mail alterado com sucesso"),
+          ...commonErrors,
+          ...conflictError,
+          ...rateLimitError,
+        },
+      },
+    },
+
     "/me/address": {
       get: {
         tags: ["Perfil"],
@@ -957,7 +1005,11 @@ export const coreOpenApi = {
             email: { type: "string", format: "email", maxLength: 180 },
             password: passwordSchema,
             phone: { type: "string", maxLength: 20 },
-            cpf: { type: "string", pattern: "^[0-9]{11}$" },
+            cpf: {
+              type: "string",
+              pattern: "^[0-9]{11}$",
+              description: "CPF com 11 dígitos e dígitos verificadores válidos.",
+            },
             birthDate: { type: "string", format: "date" },
             municipalityId: { type: "string", format: "uuid" },
           },

@@ -18,7 +18,11 @@ import {
   hashEmailVerificationCode,
   matchesEmailVerificationCode,
 } from "../utils/emailVerificationCode";
-import { sendCitizenEmailChangeCode } from "./mailService";
+import { sendCitizenEmailChangeCode, sendStaffCurrentEmailChangeCode } from "./mailService";
+
+export const staffEmailChangeRoles: UserRole[] = [
+  UserRole.MANAGER, UserRole.DEPARTMENT_MANAGER, UserRole.EXECUTOR,
+];
 
 interface UpdateMyProfileData {
   userId: string;
@@ -36,11 +40,17 @@ interface ChangeMyPasswordData {
 interface RequestMyEmailChangeData {
   userId: string;
   email: string;
+  currentPassword?: string;
 }
 
 interface ConfirmMyEmailChangeData {
   userId: string;
   code: string;
+  currentEmailCode?: string;
+}
+
+function canChangeEmail(role: UserRole, staff: boolean) {
+  return staff ? staffEmailChangeRoles.includes(role) : role === UserRole.CITIZEN;
 }
 
 function getWaitSeconds(availableAt: Date, now: Date) {
@@ -147,14 +157,17 @@ export async function updateMyProfileService({
 export async function requestMyEmailChangeService({
   userId,
   email,
+  currentPassword,
 }: RequestMyEmailChangeData) {
   const now = new Date();
+  const staff = currentPassword !== undefined;
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
       id: true,
       email: true,
+      password: true,
       role: true,
       isActive: true,
       accountStatus: true,
@@ -172,10 +185,10 @@ export async function requestMyEmailChangeService({
     throw new AppError(403, "Conta indisponível");
   }
 
-  if (user.role !== UserRole.CITIZEN) {
+  if (!canChangeEmail(user.role, staff)) {
     throw new AppError(
       403,
-      "A alteração de e-mail está disponível somente para cidadãos",
+      "Alteração de e-mail indisponível para este perfil",
     );
   }
 
@@ -186,11 +199,15 @@ export async function requestMyEmailChangeService({
     );
   }
 
-  if (!user.emailVerifiedAt) {
+  if (!staff && !user.emailVerifiedAt) {
     throw new AppError(
       403,
       "Confirme seu e-mail atual antes de solicitar a alteração",
     );
+  }
+
+  if (staff && (!user.password || !(await comparePassword(currentPassword, user.password)))) {
+    throw new AppError(403, "Senha atual incorreta");
   }
 
   const normalizedEmail = normalizeUserEmail(email);
@@ -237,9 +254,10 @@ export async function requestMyEmailChangeService({
   }
 
   const code = generateEmailVerificationCode();
+  const currentCode = staff ? generateEmailVerificationCode() : null;
   const codeHash = hashEmailVerificationCode(
     normalizedEmail,
-    code,
+    currentCode ? `${currentCode}:${code}` : code,
   );
   const expiresAt = new Date(
     now.getTime() + EMAIL_VERIFICATION_CODE_TTL_MS,
@@ -306,10 +324,14 @@ export async function requestMyEmailChangeService({
   }
 
   try {
-    await sendCitizenEmailChangeCode(
-      normalizedEmail,
-      code,
-    );
+    if (currentCode) {
+      await Promise.all([
+        sendStaffCurrentEmailChangeCode(user.email, currentCode),
+        sendCitizenEmailChangeCode(normalizedEmail, code, "painel"),
+      ]);
+    } else {
+      await sendCitizenEmailChangeCode(normalizedEmail, code);
+    }
   } catch {
     if (pendingEmailChangeId) {
       await prisma.pendingCitizenEmailChange.updateMany({
@@ -330,8 +352,9 @@ export async function requestMyEmailChangeService({
   }
 
   return {
-    message:
-      "Código de confirmação enviado para o novo e-mail",
+    message: staff
+      ? "Códigos enviados para o e-mail atual e o novo e-mail"
+      : "Código de confirmação enviado para o novo e-mail",
     email: normalizedEmail,
     expiresInSeconds: EMAIL_VERIFICATION_CODE_TTL_MS / 1000,
     resendAvailableInSeconds:
@@ -342,8 +365,10 @@ export async function requestMyEmailChangeService({
 export async function confirmMyEmailChangeService({
   userId,
   code,
+  currentEmailCode,
 }: ConfirmMyEmailChangeData) {
   const now = new Date();
+  const staff = currentEmailCode !== undefined;
 
   const pendingEmailChange =
     await prisma.pendingCitizenEmailChange.findUnique({
@@ -368,7 +393,7 @@ export async function confirmMyEmailChangeService({
 
   if (
     !pendingEmailChange.user.isActive ||
-    pendingEmailChange.user.role !== UserRole.CITIZEN ||
+    !canChangeEmail(pendingEmailChange.user.role, staff) ||
     pendingEmailChange.user.accountStatus !==
       UserAccountStatus.ACTIVE
   ) {
@@ -423,6 +448,7 @@ export async function confirmMyEmailChangeService({
     pendingEmailChange.newEmail,
     code,
     pendingEmailChange.codeHash,
+    currentEmailCode,
   );
 
   if (!codeMatches) {
@@ -483,8 +509,8 @@ export async function confirmMyEmailChangeService({
 
       if (
         !currentPendingEmailChange.user.isActive ||
-        currentPendingEmailChange.user.role !==
-          UserRole.CITIZEN ||
+        !canChangeEmail(currentPendingEmailChange.user.role, staff) ||
+        currentPendingEmailChange.user.role !== pendingEmailChange.user.role ||
         currentPendingEmailChange.user.accountStatus !==
           UserAccountStatus.ACTIVE
       ) {
@@ -513,13 +539,14 @@ export async function confirmMyEmailChangeService({
       const userUpdate = await transaction.user.updateMany({
         where: {
           id: userId,
-          role: UserRole.CITIZEN,
+          role: currentPendingEmailChange.user.role,
           isActive: true,
           accountStatus: UserAccountStatus.ACTIVE,
         },
         data: {
           email: currentPendingEmailChange.newEmail,
           emailVerifiedAt: confirmedAt,
+          ...(staff && { sessionVersion: { increment: 1 } }),
         },
       });
 
@@ -528,6 +555,14 @@ export async function confirmMyEmailChangeService({
       }
 
       confirmedEmail = currentPendingEmailChange.newEmail;
+
+      if (staff) {
+        await transaction.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: confirmedAt },
+        });
+        await transaction.passwordRecovery.deleteMany({ where: { userId } });
+      }
 
       await transaction.pendingSocialAuthentication.deleteMany({
         where: {

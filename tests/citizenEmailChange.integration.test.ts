@@ -379,6 +379,82 @@ after(async () => {
   }
 });
 
+describe("troca de e-mail da equipe no painel", { concurrency: false }, () => {
+  let municipalityId: string;
+  let departmentId: string;
+
+  before(async () => {
+    const municipality = await prisma.municipality.create({ data: { name: "Equipe troca de e-mail", state: "GO" } });
+    municipalityId = municipality.id;
+    const department = await prisma.department.create({ data: { name: "Obras", municipalityId } });
+    departmentId = department.id;
+  });
+
+  after(async () => {
+    if (departmentId) {
+      await prisma.user.updateMany({
+        where: { departmentId },
+        data: { departmentId: null, municipalityId: null },
+      });
+      await prisma.department.delete({ where: { id: departmentId } });
+    }
+    if (municipalityId) await prisma.municipality.delete({ where: { id: municipalityId } });
+  });
+
+  async function loginWeb(email: string, password: string) {
+    return api("/api/auth/login", jsonOptions("POST", undefined, { email, password }));
+  }
+
+  it("exige senha, os dois códigos e novo login; preserva o perfil do executor", async () => {
+    const staff = await createUser({ label: "executor-email", role: UserRole.EXECUTOR });
+    await prisma.user.update({ where: { id: staff.id }, data: { municipalityId, departmentId } });
+    const login = await loginWeb(staff.email, staff.password);
+    assert.equal(login.httpStatus, 200, JSON.stringify(login.body));
+    const token = login.body.token;
+    const email = `${fixtureEmailPrefix}novo-executor@test.local`;
+    const request = (body: unknown) => api("/api/me/staff-email-change/request-code", jsonOptions("POST", token, body));
+    const confirm = (body: unknown) => api("/api/me/staff-email-change/confirm", jsonOptions("POST", token, body));
+
+    assert.equal((await request({ email })).httpStatus, 400);
+    assert.equal((await request({ email, currentPassword: "senha errada" })).httpStatus, 403);
+    assert.equal(await prisma.pendingCitizenEmailChange.count({ where: { userId: staff.id } }), 0);
+    assert.equal((await request({ email, currentPassword: staff.password })).httpStatus, 200);
+    const oldCode = "028194";
+    const newCode = "419832";
+    await setKnownEmailChangeCode({ userId: staff.id, newEmail: email, code: `${oldCode}:${newCode}` });
+    assert.equal((await confirm({ code: newCode })).httpStatus, 400);
+    assert.equal((await confirm({ code: newCode, currentEmailCode: "000000" })).httpStatus, 400);
+    assert.equal((await confirm({ code: "000000", currentEmailCode: oldCode })).httpStatus, 400);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: staff.id } })).email, staff.email);
+
+    const changed = await confirm({ code: newCode, currentEmailCode: oldCode });
+    assert.equal(changed.httpStatus, 200, JSON.stringify(changed.body));
+    assert.match(changed.headers.get("cache-control") ?? "", /no-store/);
+    const saved = await prisma.user.findUniqueOrThrow({ where: { id: staff.id } });
+    assert.equal(saved.email, email);
+    assert.equal(saved.role, UserRole.EXECUTOR);
+    assert.equal(saved.municipalityId, municipalityId);
+    assert.equal(saved.departmentId, departmentId);
+    assert.equal(saved.sessionVersion, 1);
+    assert.equal(await prisma.refreshToken.count({ where: { userId: staff.id, revokedAt: null } }), 0);
+    assert.equal(await prisma.pendingCitizenEmailChange.count({ where: { userId: staff.id } }), 0);
+    assert.equal((await api("/api/me", { headers: authHeaders(token) })).httpStatus, 401);
+    assert.equal((await loginWeb(staff.email, staff.password)).httpStatus, 401);
+    assert.equal((await loginWeb(email, staff.password)).httpStatus, 200);
+  });
+
+  it("mantém a conta administrativa acadêmica fora da troca de e-mail", async () => {
+    const admin = await createUser({ label: "admin-email", role: UserRole.ADMIN });
+    const login = await loginWeb(admin.email, admin.password);
+    assert.equal(login.httpStatus, 200);
+    const result = await api("/api/me/staff-email-change/request-code", jsonOptions("POST", login.body.token, {
+      email: `${fixtureEmailPrefix}admin-bloqueado@test.local`, currentPassword: admin.password,
+    }));
+    assert.equal(result.httpStatus, 403);
+    assert.equal(await prisma.pendingCitizenEmailChange.count({ where: { userId: admin.id } }), 0);
+  });
+});
+
 describe(
   "troca de e-mail do cidadao",
   { concurrency: false },
