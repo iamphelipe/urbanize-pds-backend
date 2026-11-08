@@ -903,7 +903,24 @@ export const departmentFlowOpenApi = {
           {
             name: "status",
             in: "query",
-            schema: { $ref: "#/components/schemas/ServiceRequestStatus" },
+            description: "Status individual ou PENDING para todas as pendências.",
+            schema: {
+              oneOf: [
+                { $ref: "#/components/schemas/ServiceRequestStatus" },
+                { type: "string", enum: ["PENDING"] },
+              ],
+            },
+          },
+          {
+            name: "categoryId",
+            in: "query",
+            description: "Categoria, ou OTHER para solicitações sem categoria vinculada.",
+            schema: { oneOf: [{ type: "string", format: "uuid" }, { type: "string", enum: ["OTHER"] }] },
+          },
+          {
+            name: "priority",
+            in: "query",
+            schema: { type: "string", enum: ["LOW", "NORMAL", "HIGH", "URGENT"] },
           },
           { name: "city", in: "query", schema: { type: "string" } },
           { name: "district", in: "query", schema: { type: "string" } },

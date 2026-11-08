@@ -69,11 +69,20 @@ export const listServiceRequestsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
 });
 
+const categoryFilterSchema = z.union([
+  z.string().uuid("Categoria inválida"),
+  z.literal("OTHER"),
+]);
+
+export const listServiceRequestsQueueQuerySchema = listServiceRequestsQuerySchema.extend({
+  status: z.union([z.nativeEnum(ServiceRequestStatus), z.literal("PENDING")]).optional(),
+  categoryId: categoryFilterSchema.optional(),
+  priority: z.nativeEnum(ServiceRequestPriority).optional(),
+});
+
 export const listServiceRequestsMapQuerySchema = z.object({
   status: z.nativeEnum(ServiceRequestStatus).optional(),
-  categoryId: z
-    .union([z.string().uuid("Categoria inválida"), z.literal("OTHER")])
-    .optional(),
+  categoryId: categoryFilterSchema.optional(),
   city: z.string().trim().max(120).optional(),
 });
 

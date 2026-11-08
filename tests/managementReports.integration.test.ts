@@ -388,6 +388,65 @@ test("manager-only permissions protect reports, options and both exports", async
     statusCode: 403,
   });
 });
+
+test("dashboard, fila e relatório contam as mesmas pendências na mesma população", async () => {
+  const headers = { Authorization: `Bearer ${managerToken}` };
+  const [dashboard, queue, report] = await Promise.all([
+    fetch(`${baseUrl}/api/dashboard/manager/stats`, { headers }),
+    fetch(`${baseUrl}/api/service-requests?status=PENDING&limit=100`, { headers }),
+    request("?startDate=2026-09-28&endDate=2026-10-04"),
+  ]);
+  for (const response of [dashboard, queue, report]) {
+    assert.equal(response.status, 200, await response.clone().text());
+  }
+
+  const stats = await dashboard.json();
+  const list = await queue.json();
+  const reportData = await report.json();
+  assert.equal(stats.receivedRequests, 5);
+  assert.equal(stats.pendingRequests, 10);
+  assert.equal(list.meta.total, stats.pendingRequests);
+  assert.equal(reportData.summary.pending, stats.pendingRequests);
+  const statuses = new Set(list.data.map((row: { status: string }) => row.status));
+  for (const status of ["FORWARDED_TO_DEPARTMENT", "TEAM_ASSIGNED", "ASSIGNED_TO_EXECUTOR"]) {
+    assert.equal(statuses.has(status), true);
+  }
+  for (const status of ["IN_PROGRESS", "WAITING_DEPARTMENT_VALIDATION", "COMPLETED", "CANCELED"]) {
+    assert.equal(statuses.has(status), false);
+  }
+});
+
+test("fila combina filtros antes da paginação e mantém o escopo municipal", async () => {
+  const headers = { Authorization: `Bearer ${managerToken}` };
+  const filters = new URLSearchParams({
+    status: "FORWARDED_TO_DEPARTMENT", categoryId: categoryA, priority: "NORMAL",
+    district: "são josé", search: "relatórios", limit: "1",
+  });
+  const list = () => fetch(`${baseUrl}/api/service-requests?${filters}`, { headers });
+
+  const match = await list();
+  assert.equal(match.status, 200, await match.clone().text());
+  const { data, meta } = await match.json();
+  assert.equal(meta.total, 1);
+  assert.equal(data.length, 1);
+  assert.equal(data[0].status, "FORWARDED_TO_DEPARTMENT");
+  assert.equal(data[0].municipalityId, municipalityA);
+
+  for (const [key, value] of [
+    ["priority", "HIGH"], ["district", "Bairro inexistente"], ["search", "Não corresponde"],
+  ]) {
+    const original = filters.get(key)!;
+    filters.set(key, value);
+    assert.equal((await (await list()).json()).meta.total, 0);
+    filters.set(key, original);
+  }
+  filters.set("categoryId", categoryB);
+  filters.delete("status");
+  assert.equal((await (await list()).json()).meta.total, 0);
+  filters.set("priority", "INVALIDA");
+  assert.equal((await list()).status, 400);
+});
+
 test("all ten statuses, cohort resolution and completed events have distinct correct denominators", async () => {
   const response = await request(`?${query}`);
   assert.equal(response.status, 200, await response.clone().text());

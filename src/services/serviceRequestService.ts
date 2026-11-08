@@ -8,6 +8,7 @@ import {
   UserRole,
 } from "@prisma/client";
 import { AppError } from "../errors/AppError";
+import { pendingServiceRequestStatuses } from "../constants/serviceRequestStatuses";
 import { normalizeMunicipalityRegionName } from "./municipalityRegionService";
 import { serviceRequestImageUrlToObjectKey } from "../storage/objectKey";
 import {
@@ -1608,13 +1609,18 @@ async function listServiceRequestsService({
   page,
   limit,
   status,
+  categoryId,
+  priority,
   city,
   district,
   search,
   municipalityId,
   role,
   departmentId,
-}: ListServiceRequestsFilters & {
+}: Omit<ListServiceRequestsFilters, "status"> & {
+  status?: ServiceRequestStatus | "PENDING";
+  categoryId?: string;
+  priority?: ServiceRequestPriority;
   municipalityId?: string;
   departmentId?: string;
   role: string;
@@ -1624,7 +1630,13 @@ async function listServiceRequestsService({
   const where: Prisma.ServiceRequestWhereInput = {
     ...getTenantWhere({ role, municipalityId, departmentId }),
 
-    ...(status && { status }),
+    ...(status && {
+      status: status === "PENDING" ? { in: pendingServiceRequestStatuses } : status,
+    }),
+
+    ...(categoryId && { categoryId: categoryId === "OTHER" ? null : categoryId }),
+
+    ...(priority && { priority }),
 
     ...(city && {
       city: {
