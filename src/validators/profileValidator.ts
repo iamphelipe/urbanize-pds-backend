@@ -63,6 +63,14 @@ export const confirmMyEmailChangeSchema = z
   })
   .strict();
 
+export const requestStaffEmailChangeSchema = requestMyEmailChangeSchema.extend({
+  currentPassword: createPasswordInputSchema("Senha atual é obrigatória"),
+});
+
+export const confirmStaffEmailChangeSchema = confirmMyEmailChangeSchema.extend({
+  currentEmailCode: z.string().trim().regex(/^\d{6}$/, "Código do e-mail atual inválido"),
+});
+
 export const changeMyPasswordSchema = z
   .object({
     currentPassword: createPasswordInputSchema(

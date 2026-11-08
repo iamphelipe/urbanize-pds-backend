@@ -302,6 +302,7 @@ export async function sendCitizenEmailVerificationCode(
 export async function sendCitizenEmailChangeCode(
   email: string,
   code: string,
+  interfaceName: "aplicativo" | "painel" = "aplicativo",
 ) {
   if (!resendClient) {
     return;
@@ -370,7 +371,7 @@ export async function sendCitizenEmailChangeCode(
 
                 <p style="margin:0 0 26px;color:#647067;font-size:16px;line-height:1.65;">
                   Recebemos uma solicitação para alterar o e-mail da sua conta.
-                  Digite este código no aplicativo Urbanize para confirmar a troca.
+                  Digite este código no ${interfaceName} Urbanize para confirmar a troca.
                 </p>
 
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin-bottom:18px;background-color:#f0fdf4;border:1px solid #86efac;border-radius:16px;">
@@ -430,6 +431,23 @@ export async function sendCitizenEmailChangeCode(
       "Falha ao enviar o código de alteração de e-mail",
     );
   }
+}
+
+export async function sendStaffCurrentEmailChangeCode(email: string, code: string) {
+  if (!resendClient) return;
+
+  const { error } = await resendClient.emails.send({
+    from: env.MAIL_FROM,
+    to: [email],
+    subject: "Confirme a troca de e-mail no endereço atual | Urbanize",
+    text: [
+      "Recebemos uma solicitação para alterar o e-mail do seu acesso ao painel Urbanize.",
+      `Código do e-mail atual: ${code}`,
+      "Digite este código no painel em até 10 minutos, junto com o código do novo endereço.",
+      "Se você não solicitou a troca, ignore a mensagem e informe ao administrador da sua conta.",
+    ].join("\n\n"),
+  });
+  if (error) throw new Error("Falha no envio do código para o e-mail atual");
 }
 
 export async function sendCitizenSocialAccountLinkCode(

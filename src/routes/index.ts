@@ -98,8 +98,11 @@ import {
   confirmMyEmailChangeController,
   getMyProfileController,
   requestMyEmailChangeController,
+  requestStaffEmailChangeController,
+  confirmStaffEmailChangeController,
   updateMyProfileController,
 } from "../controllers/profileController";
+import { staffEmailChangeRoles } from "../services/profileService";
 
 import {
   create as createDepartment,
@@ -206,6 +209,22 @@ routes.post(
   roleMiddleware(["CITIZEN"]),
   citizenEmailChangeConfirmationRateLimit,
   confirmMyEmailChangeController,
+);
+
+routes.post(
+  "/me/staff-email-change/request-code",
+  authMiddleware,
+  roleMiddleware(staffEmailChangeRoles),
+  citizenEmailChangeCodeRateLimit,
+  requestStaffEmailChangeController,
+);
+
+routes.post(
+  "/me/staff-email-change/confirm",
+  authMiddleware,
+  roleMiddleware(staffEmailChangeRoles),
+  citizenEmailChangeConfirmationRateLimit,
+  confirmStaffEmailChangeController,
 );
 
 routes.post(

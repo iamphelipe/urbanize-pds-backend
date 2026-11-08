@@ -10,6 +10,8 @@ import {
   changeMyPasswordSchema,
   confirmMyEmailChangeSchema,
   requestMyEmailChangeSchema,
+  requestStaffEmailChangeSchema,
+  confirmStaffEmailChangeSchema,
   updateMyProfileSchema,
 } from "../validators/profileValidator";
 
@@ -93,4 +95,16 @@ export async function confirmMyEmailChangeController(
   });
 
   return response.json(result);
+}
+
+export async function requestStaffEmailChangeController(request: Request, response: Response) {
+  setSensitiveNoStoreHeaders(response);
+  const data = requestStaffEmailChangeSchema.parse(request.body);
+  return response.json(await requestMyEmailChangeService({ ...data, userId: request.user.id }));
+}
+
+export async function confirmStaffEmailChangeController(request: Request, response: Response) {
+  setSensitiveNoStoreHeaders(response);
+  const data = confirmStaffEmailChangeSchema.parse(request.body);
+  return response.json(await confirmMyEmailChangeService({ ...data, userId: request.user.id }));
 }
