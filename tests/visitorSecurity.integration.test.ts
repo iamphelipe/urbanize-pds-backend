@@ -90,6 +90,7 @@ function bufferToArrayBuffer(content: Buffer) {
 
 function serviceRequestForm() {
   const formData = new FormData();
+  formData.append("categoryId", "OTHER");
 
   formData.append("description", "Solicitação anônima deve ser bloqueada");
   formData.append("latitude", "-16.6869");

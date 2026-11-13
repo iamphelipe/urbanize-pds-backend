@@ -1,6 +1,7 @@
 import { UserRole } from "@prisma/client";
 import { z } from "zod";
 import { newPasswordSchema } from "./passwordValidator";
+import { birthDateSchema } from "./birthDateValidator";
 
 const booleanQuerySchema = z
   .enum(["true", "false"])
@@ -14,7 +15,7 @@ export const updateUserSchema = z
   .object({
     name: z.string().trim().min(2).max(120).optional(),
     phone: z.string().trim().max(20).optional(),
-    birthDate: z.string().date().optional(),
+    birthDate: birthDateSchema.optional(),
     municipalityId: z.string().uuid().optional(),
   })
   .strict()

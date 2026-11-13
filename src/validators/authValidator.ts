@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cpfSchema } from "./cpfValidator";
+import { birthDateSchema } from "./birthDateValidator";
 import { newPasswordSchema, passwordInputSchema } from "./passwordValidator";
 import {
   CITIZEN_MINIMUM_AGE_MESSAGE,
@@ -33,9 +34,7 @@ export const registerSchema = z
     password: newPasswordSchema,
     phone: z.string().trim().max(20).optional(),
     cpf: optionalCitizenCpfSchema,
-    birthDate: z
-      .string()
-      .date()
+    birthDate: birthDateSchema
       .refine(
         (value) => isAtLeastCitizenMinimumAge(parseDateOnlyToUtc(value)),
         { message: CITIZEN_MINIMUM_AGE_MESSAGE },
@@ -107,9 +106,7 @@ export const completeGoogleRegistrationSchema = z
       .max(120),
     phone: z.string().trim().max(20).optional(),
     cpf: optionalCitizenCpfSchema,
-    birthDate: z
-      .string()
-      .date()
+    birthDate: birthDateSchema
       .refine(
         (value) =>
           isAtLeastCitizenMinimumAge(

@@ -8,7 +8,10 @@ export const createServiceRequestSchema = z.object({
     .min(10, "Descricao deve ter no minimo 10 caracteres")
     .max(1000),
 
-  categoryId: z.string().uuid("Categoria inválida").optional(),
+  categoryId: z.union([
+    z.string().uuid("Categoria inválida"),
+    z.literal("OTHER"),
+  ], { error: "Selecione uma categoria válida ou Outros." }),
 
   clientRequestId: z
     .string()

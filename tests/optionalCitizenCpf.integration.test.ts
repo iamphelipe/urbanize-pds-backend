@@ -78,6 +78,7 @@ describe("CPF opcional do cidadão", { concurrency: false }, () => {
       firstSession ??= session;
     }
     const serviceRequest = await createServiceRequest({
+      categoryId: "OTHER",
       citizenId: firstSession.user.id,
       description: "Iluminação pública precisa de manutenção",
       imageUrls: ["/uploads/optional-cpf-test.jpg"],

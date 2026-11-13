@@ -205,6 +205,10 @@ async function createServiceRequestWithMetadata(
       created: false,
     };
   }
+  const categoryId = data.categoryId?.trim();
+  if (!categoryId) {
+    throw new AppError(400, "Selecione uma categoria antes de enviar a solicitação.");
+  }
   const normalizedCity = data.city.trim().toLowerCase();
   const normalizedState = data.state.trim().toUpperCase();
   const normalizedLocation =
@@ -308,10 +312,10 @@ async function createServiceRequestWithMetadata(
 
   try {
     serviceRequest = await prisma.$transaction(async (tx) => {
-    const serviceCategory = data.categoryId
+    const serviceCategory = categoryId !== "OTHER"
       ? await tx.serviceCategory.findFirst({
           where: {
-            id: data.categoryId,
+            id: categoryId,
             municipalityId: municipalityId,
             isActive: true,
             department: {
@@ -332,7 +336,7 @@ async function createServiceRequestWithMetadata(
         })
       : null;
 
-    if (data.categoryId && !serviceCategory) {
+    if (categoryId !== "OTHER" && !serviceCategory) {
       throw new AppError(
         400,
         "Categoria não encontrada, inativa ou não pertence ao município informado",

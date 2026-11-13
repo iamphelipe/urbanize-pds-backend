@@ -116,6 +116,7 @@ async function serviceRequestMultipartOptions(
     .toBuffer();
 
   const formData = new FormData();
+  formData.append("categoryId", "OTHER");
 
   formData.append(
     "description",
@@ -885,6 +886,7 @@ describe(
 
         const first =
           await createServiceRequestWithMetadata({
+            categoryId: "OTHER",
             description:
               "Solicitacao offline idempotente sequencial",
             clientRequestId,
@@ -906,6 +908,7 @@ describe(
 
         const second =
           await createServiceRequestWithMetadata({
+            categoryId: "OTHER",
             description:
               "Solicitacao offline idempotente sequencial",
             clientRequestId,
@@ -987,6 +990,7 @@ describe(
 
         const createAttempt = (imageUrl: string) =>
           createServiceRequestWithMetadata({
+            categoryId: "OTHER",
             description:
               "Solicitacao offline idempotente concorrente",
             clientRequestId,
@@ -1182,6 +1186,7 @@ describe(
       async () => {
         const created =
           await createServiceRequest({
+            categoryId: "OTHER",
             description:
               "Solicitacao criada em Cangas pelo endereco real",
             imageUrls: [
@@ -1247,6 +1252,7 @@ describe(
       async () => {
         const created =
           await createServiceRequest({
+            categoryId: "OTHER",
             description:
               "Solicitacao criada diretamente no municipio",
             imageUrls: [
@@ -1304,6 +1310,7 @@ describe(
       async () => {
         const created =
           await createServiceRequest({
+            categoryId: "OTHER",
             description:
               "Solicitacao criada no distrito de Cangas",
             imageUrls: [
@@ -1521,6 +1528,7 @@ describe(
         try {
           await assert.rejects(
             createServiceRequest({
+              categoryId: "OTHER",
               description:
                 "Solicitacao em distrito ambiguo",
               imageUrls: [

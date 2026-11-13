@@ -1001,7 +1001,7 @@ export const coreOpenApi = {
           required: ["name", "email", "password", "cpf", "municipalityId"],
           additionalProperties: false,
           properties: {
-            name: { type: "string", minLength: 2, maxLength: 120 },
+            name: { type: "string", minLength: 3, maxLength: 120 },
             email: { type: "string", format: "email", maxLength: 180 },
             password: passwordSchema,
             phone: { type: "string", maxLength: 20 },
@@ -1229,6 +1229,7 @@ export const coreOpenApi = {
                 type: "object",
                 required: [
                   "description",
+                  "categoryId",
                   "latitude",
                   "longitude",
                   "street",
@@ -1243,10 +1244,12 @@ export const coreOpenApi = {
                     maxLength: 1000,
                   },
                   categoryId: {
-                    type: "string",
-                    format: "uuid",
+                    oneOf: [
+                      { type: "string", format: "uuid" },
+                      { type: "string", enum: ["OTHER"] },
+                    ],
                     description:
-                      "Categoria ativa do município. Quando omitida, a solicitação usa Outros e permanece em triagem manual.",
+                      "Escolha obrigatória: UUID de categoria ativa do município ou OTHER para selecionar Outros explicitamente e manter a triagem manual.",
                   },
                   latitude: { type: "number" },
                   longitude: { type: "number" },

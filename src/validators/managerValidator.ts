@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { cpfSchema } from "./cpfValidator";
 import { newPasswordSchema } from "./passwordValidator";
+import { birthDateSchema } from "./birthDateValidator";
 
 const creationEmailSchema = z
   .string()
@@ -14,13 +15,13 @@ export const createManagerSchema = z
     name: z
       .string()
       .trim()
-      .min(2, "Nome e obrigatorio")
+      .min(3, "O nome deve ter pelo menos 3 caracteres.")
       .max(120),
     email: creationEmailSchema,
     password: newPasswordSchema,
     phone: z.string().trim().max(20).optional(),
     cpf: cpfSchema,
-    birthDate: z.string().date().optional(),
+    birthDate: birthDateSchema.optional(),
     municipalityId: z.string().uuid("Prefeitura invalida"),
   })
   .strict();
