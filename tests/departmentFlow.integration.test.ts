@@ -222,7 +222,7 @@ function pngWithDeclaredDimensions(width: number, height: number) {
 function citizenRequestOptions(
   token: string,
   {
-    categoryId,
+    categoryId = "OTHER",
     description,
     filename,
     images,
@@ -5827,7 +5827,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
     }
   });
 
-  it("mantém Outros na triagem manual sem categoria cadastrada", async () => {
+  it("mantém a escolha explícita de Outros na triagem manual sem categoria cadastrada", async () => {
     const citizenToken = await login(citizen);
     const response = await api(
       "/api/service-requests",
@@ -7523,6 +7523,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
   it("retorna somente DTO público ao criar solicitação cidadã", async () => {
     const citizenToken = await login(citizen);
     const formData = new FormData();
+    formData.append("categoryId", "OTHER");
 
     formData.append(
       "description",

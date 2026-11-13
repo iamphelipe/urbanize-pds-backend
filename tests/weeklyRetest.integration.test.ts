@@ -11,10 +11,13 @@ import { birthDateMinimum, birthDateSchema, birthDateToday } from "../src/valida
 import { registerSchema, completeGoogleRegistrationSchema } from "../src/validators/authValidator";
 import { createManagerSchema, createExecutorSchema, createDepartmentManagerSchema } from "../src/validators/managerValidator";
 import { updateMyProfileSchema } from "../src/validators/profileValidator";
+import { createServiceRequestWithMetadata } from "../src/services/serviceRequestService";
 
 const prefix = `weekly-retest-${randomUUID()}`;
 const municipalityIds: string[] = [];
 const userIds: string[] = [];
+const extraRequestIds: string[] = [];
+const departmentIds: string[] = [];
 let server: Server;
 let baseUrl: string;
 let adminToken: string;
@@ -72,9 +75,12 @@ before(async () => {
 after(async () => {
   await new Promise<void>((resolve) => server?.close(() => resolve()));
   try {
-    await prisma.serviceRequestHistory.deleteMany({ where: { serviceRequestId } });
+    const requestIds = [serviceRequestId, ...extraRequestIds];
+    await prisma.serviceRequestHistory.deleteMany({ where: { serviceRequestId: { in: requestIds } } });
     await prisma.notification.deleteMany({ where: { municipalityId } });
-    await prisma.serviceRequest.deleteMany({ where: { id: serviceRequestId } });
+    await prisma.serviceRequest.deleteMany({ where: { id: { in: requestIds } } });
+    await prisma.serviceCategory.deleteMany({ where: { departmentId: { in: departmentIds } } });
+    await prisma.department.deleteMany({ where: { id: { in: departmentIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.municipality.deleteMany({ where: { id: { in: municipalityIds } } });
   } finally { await prisma.$disconnect(); }
@@ -208,6 +214,12 @@ test("Relatório 3 / DEF03: administrador rejeita CPF inválido e cadastra gesto
     password: "PdsRetesteNascimento!2026", cpf, municipalityId, birthDate: "1990-01-01",
   };
   const count = await prisma.user.count();
+  for (const name of ["", " ", "ab", " ab "]) {
+    const result = await api("/users/managers", { ...body, name }, "POST");
+    assert.equal(result.status, 400, JSON.stringify(result.body));
+    assert.ok(result.body.errors.some((issue: { field: string }) => issue.field === "name"));
+    assert.equal(await prisma.user.count(), count);
+  }
   for (const invalidCpf of ["12345678900", "11111111111", cpf.slice(0, -1) + (Number(cpf[cpf.length - 1]) + 1) % 10]) {
     const result = await api("/users/managers", { ...body, cpf: invalidCpf }, "POST");
     assert.equal(result.status, 400, JSON.stringify(result.body));
@@ -225,4 +237,56 @@ test("Relatório 3 / DEF03: administrador rejeita CPF inválido e cadastra gesto
   assert.equal(saved.cpf, cpf);
   assert.equal(saved.role, "MANAGER");
   assert.equal(saved.municipalityId, municipalityId);
+});
+
+test("Urbanize 4 / DEF01 e DEF02: gestor gerencia Secretarias e catálogo; ADMIN mantém seu escopo", async () => {
+  assert.equal((await api("/departments")).status, 403);
+  const created = await api("/departments", {
+    name: "Obras Reteste " + prefix,
+    categories: [{ name: "Roçagem Reteste", description: "Corte de vegetação" }],
+  }, "POST", managerToken);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  departmentIds.push(created.body.id);
+  const category = created.body.serviceCategories[0];
+  assert.equal(category.name, "Roçagem Reteste");
+  const listed = await api("/departments?search=" + encodeURIComponent(prefix), undefined, "GET", managerToken);
+  assert.equal(listed.status, 200);
+  assert.ok(listed.body.data.some((department: { id: string }) => department.id === created.body.id));
+  const updated = await api("/departments/" + created.body.id, {
+    categories: [{ id: category.id, name: "Roçagem atualizada" }],
+  }, "PATCH", managerToken);
+  assert.equal(updated.status, 200, JSON.stringify(updated.body));
+  assert.equal(updated.body.serviceCategories[0].name, "Roçagem atualizada");
+  const inactive = await api("/departments/" + created.body.id, { isActive: false }, "PATCH", managerToken);
+  assert.equal(inactive.status, 200, JSON.stringify(inactive.body));
+  const active = await api("/departments/" + created.body.id, { isActive: true }, "PATCH", managerToken);
+  assert.equal(active.status, 200, JSON.stringify(active.body));
+});
+
+test("Urbanize 4 / DEF05: categoria é obrigatória; Outros somente quando escolhido explicitamente", async () => {
+  const citizen = await prisma.user.create({ data: {
+    name: "Cidadão Reteste", email: prefix + ".category@test.local", role: "CITIZEN", emailVerifiedAt: new Date(),
+  } });
+  userIds.push(citizen.id);
+  const auth = token(citizen.id, citizen.role);
+  const body = { description: "Entulho para recolher no bairro", latitude: -16, longitude: -49, street: "Rua 38", district: "Marista", city: "Goiânia", state: "GO" };
+  const count = await prisma.serviceRequest.count();
+  for (const categoryId of [undefined, null, "", " ", "inválida", randomUUID()]) {
+    const result = await api("/service-requests", { ...body, categoryId }, "POST", auth);
+    assert.equal(result.status, 400, JSON.stringify(result.body));
+    assert.equal(await prisma.serviceRequest.count(), count);
+  }
+  await assert.rejects(createServiceRequestWithMetadata({ ...body, citizenId: citizen.id, imageUrls: [] }), /Selecione uma categoria/);
+  const manual = await api("/service-requests", { ...body, categoryId: "OTHER" }, "POST", auth);
+  if (manual.body.id) extraRequestIds.push(manual.body.id);
+  assert.equal(manual.status, 201, JSON.stringify(manual.body));
+  assert.equal(manual.body.categoryId, null);
+  assert.equal(manual.body.categoryName, "Outros");
+  assert.equal(manual.body.status, "RECEIVED");
+  const category = await prisma.serviceCategory.findFirstOrThrow({ where: { departmentId: departmentIds[0], isActive: true } });
+  const automatic = await api("/service-requests", { ...body, categoryId: category.id }, "POST", auth);
+  if (automatic.body.id) extraRequestIds.push(automatic.body.id);
+  assert.equal(automatic.status, 201, JSON.stringify(automatic.body));
+  assert.equal(automatic.body.categoryId, category.id);
+  assert.equal(automatic.body.status, "FORWARDED_TO_DEPARTMENT");
 });

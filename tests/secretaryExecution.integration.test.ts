@@ -282,7 +282,7 @@ describe("Execução declarada pelo secretário", () => {
     const form = () => {
       const body = new FormData();
       for (const [key, value] of Object.entries({
-        description: "Farmácia municipal sem dipirona disponível para atendimento.",
+        categoryId: "OTHER", description: "Farmácia municipal sem dipirona disponível para atendimento.",
         clientRequestId: `${prefix}-no-photos`, latitude: "-10", longitude: "-48",
         street: "Rua dos testes", district: "Centro", city: prefix, state: "TO",
       })) body.set(key, value);

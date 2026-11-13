@@ -70,6 +70,7 @@ for (const count of [0, 1, 5]) {
     const { service } = loadService();
     const imageUrls = Array.from({ length: count }, (_, index) => `/uploads/${index}.jpg`);
     const result = await service.createServiceRequestWithMetadata({
+      categoryId: "OTHER",
       description: "Farmácia municipal sem dipirona disponível.", citizenId: "citizen", imageUrls,
       latitude: -10, longitude: -48, city: "Cidade", state: "TO", street: "Rua A", district: "Centro",
     });

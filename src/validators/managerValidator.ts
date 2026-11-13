@@ -15,7 +15,7 @@ export const createManagerSchema = z
     name: z
       .string()
       .trim()
-      .min(2, "Nome e obrigatorio")
+      .min(3, "O nome deve ter pelo menos 3 caracteres.")
       .max(120),
     email: creationEmailSchema,
     password: newPasswordSchema,
