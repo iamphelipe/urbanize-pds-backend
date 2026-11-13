@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { birthDateSchema } from "./birthDateValidator";
 import {
   createPasswordInputSchema,
   newPasswordSchema,
@@ -30,14 +31,7 @@ export const updateMyProfileSchema = z
         z.null(),
       ])
       .optional(),
-    birthDate: z
-      .union([
-        z
-          .string()
-          .date("Data de nascimento inválida"),
-        z.null(),
-      ])
-      .optional(),
+    birthDate: birthDateSchema.nullable().optional(),
   })
   .strict()
   .refine(

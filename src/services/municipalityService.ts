@@ -1,5 +1,6 @@
 import { Prisma, MunicipalityStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { AppError } from "../errors/AppError";
 
 interface CreateMunicipalityData {
   name: string;
@@ -64,35 +65,41 @@ function normalizeMunicipalityName(value: string) {
     .trim()
     .toLocaleLowerCase("pt-BR")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
+}
+
+async function assertMunicipalityNameAvailable(
+  tx: Prisma.TransactionClient,
+  name: string,
+  state: string,
+  exceptId?: string,
+) {
+  const candidates = await tx.municipality.findMany({
+    where: {
+      state,
+      ...(exceptId && { id: { not: exceptId } }),
+    },
+    select: { name: true },
+  });
+
+  if (candidates.some((item) => normalizeMunicipalityName(item.name) === normalizeMunicipalityName(name))) {
+    throw new AppError(409, "Já existe outro município/prefeitura com estes dados");
+  }
 }
 
 async function createMunicipality(data: CreateMunicipalityData) {
   const formattedName = formatMunicipalityName(data.name);
   const normalizedState = data.state.trim().toUpperCase();
 
-  const municipalityAlreadyExists = await prisma.municipality.findFirst({
-    where: {
-      name: {
-        equals: formattedName,
-        mode: "insensitive",
-      },
-      state: normalizedState,
-    },
+  return prisma.$transaction(async (tx) => {
+    // Serialize municipal writes, including simultaneous accent variants and renames.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(197311, 1)`;
+    await assertMunicipalityNameAvailable(tx, formattedName, normalizedState);
+    return tx.municipality.create({
+      data: { name: formattedName, state: normalizedState },
+    });
   });
-
-  if (municipalityAlreadyExists) {
-    throw new Error("Município/prefeitura já cadastrado");
-  }
-
-  const municipality = await prisma.municipality.create({
-    data: {
-      name: formattedName,
-      state: normalizedState,
-    },
-  });
-
-  return municipality;
 }
 
 async function listMunicipalities(filters: ListMunicipalitiesFilters) {
@@ -220,42 +227,32 @@ async function findMunicipalityById(id: string) {
 }
 
 async function updateMunicipality(id: string, data: UpdateMunicipalityData) {
-  const municipality = await prisma.municipality.findUnique({
-    where: { id },
-  });
-
-  if (!municipality) {
-    throw new Error("Município/prefeitura não encontrado");
-  }
-
   const formattedName = data.name
     ? formatMunicipalityName(data.name)
     : undefined;
   const normalizedState = data.state?.trim().toUpperCase();
 
-  if (formattedName || normalizedState) {
-    const municipalityAlreadyExists = await prisma.municipality.findFirst({
-      where: {
-        id: {
-          not: id,
-        },
-        name: {
-          equals: formattedName ?? municipality.name,
-          mode: "insensitive",
-        },
-        state: normalizedState ?? municipality.state,
-      },
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(197311, 1)`;
+    const municipality = await tx.municipality.findUnique({
+      where: { id },
     });
 
-    if (municipalityAlreadyExists) {
-      throw new Error("Já existe outro município/prefeitura com estes dados");
+    if (!municipality) {
+      throw new AppError(404, "Município/prefeitura não encontrado");
     }
-  }
 
-  const statusChanged =
-    data.status !== undefined && data.status !== municipality.status;
+    if (formattedName || normalizedState) {
+      await assertMunicipalityNameAvailable(
+        tx,
+        formattedName ?? municipality.name,
+        normalizedState ?? municipality.state,
+        id,
+      );
+    }
 
-  return prisma.$transaction(async (tx) => {
+    const statusChanged = data.status !== undefined && data.status !== municipality.status;
+
     const updatedMunicipality = await tx.municipality.update({
       where: {
         id,
