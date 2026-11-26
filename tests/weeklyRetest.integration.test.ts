@@ -7,7 +7,7 @@ import jwt from "jsonwebtoken";
 import { app } from "../src/app";
 import { env } from "../src/config/env";
 import { prisma } from "../src/lib/prisma";
-import { birthDateMinimum, birthDateSchema, birthDateToday } from "../src/validators/birthDateValidator";
+import { adultBirthDateMaximum, birthDateMinimum, birthDateSchema, birthDateToday } from "../src/validators/birthDateValidator";
 import { registerSchema, completeGoogleRegistrationSchema } from "../src/validators/authValidator";
 import { createManagerSchema, createExecutorSchema, createDepartmentManagerSchema } from "../src/validators/managerValidator";
 import { updateMyProfileSchema } from "../src/validators/profileValidator";
@@ -191,7 +191,7 @@ test("Relatório 3 / DEF01: limite de 120 anos é inclusivo e respeita dia brasi
 
 test("Relatório 3 / DEF01: próprio perfil rejeita nascimento muito antigo sem gravar e aceita data válida", async () => {
   const before = await prisma.user.findUniqueOrThrow({ where: { id: managerId } });
-  for (const birthDate of ["1800-01-01", "0001-01-01", "2025-02-29", "2030-05-10"]) {
+  for (const birthDate of ["1800-01-01", "0001-01-01", "2025-02-29", "2030-05-10", birthDateToday()]) {
     const result = await api("/me", { birthDate }, "PATCH", managerToken);
     assert.equal(result.status, 400, JSON.stringify(result.body));
     assert.ok(result.body.errors.some((issue: { field: string }) => issue.field === "birthDate"));
@@ -289,4 +289,20 @@ test("Urbanize 4 / DEF05: categoria é obrigatória; Outros somente quando escol
   assert.equal(automatic.status, 201, JSON.stringify(automatic.body));
   assert.equal(automatic.body.categoryId, category.id);
   assert.equal(automatic.body.status, "FORWARDED_TO_DEPARTMENT");
+});
+
+test("Bateria 6 / DF02: gestor pode salvar ao completar 18 anos", async () => {
+  const boundary = adultBirthDateMaximum();
+  const younger = new Date(boundary + "T00:00:00.000Z");
+  younger.setUTCDate(younger.getUTCDate() + 1);
+
+  const rejected = await api("/me", { birthDate: younger.toISOString().slice(0, 10) }, "PATCH", managerToken);
+  assert.equal(rejected.status, 400);
+  assert.ok(rejected.body.errors.some((issue: { field: string; message: string }) =>
+    issue.field === "birthDate" && issue.message.includes("18 anos"),
+  ));
+
+  const accepted = await api("/me", { birthDate: boundary }, "PATCH", managerToken);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  assert.equal((await api("/me", undefined, "GET", managerToken)).body.user.birthDate.slice(0, 10), boundary);
 });

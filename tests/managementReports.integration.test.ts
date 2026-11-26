@@ -403,6 +403,14 @@ test("dashboard, fila e relatório contam as mesmas pendências na mesma popula�
   const stats = await dashboard.json();
   const list = await queue.json();
   const reportData = await report.json();
+  const allStatuses = Object.values(ServiceRequestStatus);
+  const breakdown = new Map<ServiceRequestStatus, number>(
+    stats.statusBreakdown.map(({ status, total }: { status: ServiceRequestStatus; total: number }) => [status, total]),
+  );
+  assert.equal(stats.statusBreakdown.length, allStatuses.length);
+  assert.deepEqual([...breakdown.keys()].sort(), [...allStatuses].sort());
+  assert.equal(breakdown.get("FORWARDED_TO_DEPARTMENT"), 1);
+  assert.equal([...breakdown.values()].reduce((sum, total) => sum + total, 0), stats.totalRequests);
   assert.equal(stats.receivedRequests, 5);
   assert.equal(stats.pendingRequests, 10);
   assert.equal(list.meta.total, stats.pendingRequests);

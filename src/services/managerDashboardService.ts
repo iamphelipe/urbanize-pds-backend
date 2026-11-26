@@ -87,6 +87,10 @@ async function getManagerDashboardStatsService({
     },
 
     totalRequests: statusCounts.reduce((total, item) => total + item._count._all, 0),
+    statusBreakdown: Object.values(ServiceRequestStatus).map((status) => ({
+      status,
+      total: count(status),
+    })),
     receivedRequests: count(ServiceRequestStatus.RECEIVED),
     pendingRequests: pendingServiceRequestStatuses.reduce((total, status) => total + count(status), 0),
     inProgressRequests: count(ServiceRequestStatus.IN_PROGRESS),
