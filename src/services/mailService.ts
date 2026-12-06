@@ -12,6 +12,16 @@ export async function sendCitizenEmailVerificationCode(
   code: string,
 ) {
   if (!resendClient) {
+    if (
+      env.NODE_ENV === "development" &&
+      env.MAIL_TRANSPORT === "noop"
+    ) {
+      console.log("\n========== VERIFICAÇÃO DE E-MAIL (DEV) ==========");
+      console.log("E-mail:", email);
+      console.log("Código:", code);
+      console.log("================================================\n");
+    }
+
     return;
   }
 
