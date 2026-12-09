@@ -453,7 +453,7 @@ export async function startSocialAuthentication(
 export interface CompleteGoogleRegistrationData {
   continuationToken: string;
   name: string;
-  cpf?: string;
+  cpf: string;
   birthDate: string;
   phone?: string;
 }
@@ -462,7 +462,7 @@ export async function completeSocialRegistration(
   data: CompleteGoogleRegistrationData,
   provider: AuthProvider,
 ) {
-  const cpf = data.cpf ?? null;
+  const { cpf } = data;
   const continuationTokenHash =
     hashSocialAuthContinuationToken(
       data.continuationToken,
@@ -553,7 +553,7 @@ export async function completeSocialRegistration(
                 {
                   email: currentPending.providerEmail,
                 },
-                ...(cpf ? [{ cpf }] : []),
+                { cpf },
               ],
             },
             select: {
@@ -601,7 +601,7 @@ export async function completeSocialRegistration(
                 email:
                   currentPending.providerEmail,
               },
-              ...(cpf ? [{ cpf }] : []),
+              { cpf },
             ],
           },
         });

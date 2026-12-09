@@ -429,7 +429,7 @@ export const coreOpenApi = {
         security: [],
         requestBody: jsonRequest({
           type: "object",
-          required: ["name", "email", "password", "birthDate"],
+          required: ["name", "email", "password", "cpf", "birthDate"],
           additionalProperties: false,
           properties: {
             name: { type: "string", minLength: 3, maxLength: 120 },
@@ -439,7 +439,7 @@ export const coreOpenApi = {
             cpf: {
               type: "string",
               pattern: "^[0-9]{11}$",
-              description: "Opcional. Quando informado, deve ter 11 dígitos e dígitos verificadores válidos.",
+              description: "Obrigatório. Deve ter 11 dígitos e dígitos verificadores válidos.",
             },
             birthDate: {
               type: "string",
@@ -664,7 +664,7 @@ export const coreOpenApi = {
         security: [],
         requestBody: jsonRequest({
           type: "object",
-          required: ["continuationToken", "name", "birthDate"],
+          required: ["continuationToken", "name", "cpf", "birthDate"],
           additionalProperties: false,
           properties: {
             continuationToken: {
@@ -683,7 +683,7 @@ export const coreOpenApi = {
             cpf: {
               type: "string",
               pattern: "^[0-9]{11}$",
-              description: "Opcional. Quando informado, deve ter 11 dígitos e dígitos verificadores válidos.",
+              description: "Obrigatório. Deve ter 11 dígitos e dígitos verificadores válidos.",
             },
             birthDate: {
               type: "string",

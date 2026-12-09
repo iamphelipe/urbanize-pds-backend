@@ -41,13 +41,13 @@ interface RegisterUserData {
   email: string;
   password: string;
   phone?: string;
-  cpf?: string;
+  cpf: string;
   birthDate: string;
 }
 
 async function registerUser(data: RegisterUserData) {
   const normalizedEmail = normalizeUserEmail(data.email);
-  const cpf = data.cpf ?? null;
+  const { cpf } = data;
   const now = new Date();
   const birthDate = parseDateOnlyToUtc(data.birthDate);
 
@@ -64,7 +64,7 @@ async function registerUser(data: RegisterUserData) {
             mode: "insensitive",
           },
         },
-        ...(cpf ? [{ cpf }] : []),
+        { cpf },
       ],
     },
     select: {
@@ -91,7 +91,7 @@ async function registerUser(data: RegisterUserData) {
           {
             email: normalizedEmail,
           },
-          ...(cpf ? [{ cpf }] : []),
+          { cpf },
         ],
       },
     });
@@ -99,7 +99,8 @@ async function registerUser(data: RegisterUserData) {
   if (existingPendingRegistration) {
     const emailBelongsToAnotherCpf =
       existingPendingRegistration.email === normalizedEmail &&
-      existingPendingRegistration.cpf !== cpf;
+      existingPendingRegistration.cpf !== cpf &&
+      cpfSchema.safeParse(existingPendingRegistration.cpf).success;
 
     if (emailBelongsToAnotherCpf) {
       throw new AppError(409, userIdentityConflictMessage);
@@ -445,11 +446,9 @@ async function verifyCitizenEmailRegistration(email: string, code: string) {
         throw new AppError(400, CITIZEN_MINIMUM_AGE_MESSAGE);
       }
 
-      if (
-        currentPendingRegistration.cpf !== null &&
-        !cpfSchema.safeParse(currentPendingRegistration.cpf).success
-      ) {
-        throw new AppError(400, "CPF inválido. Quando o código expirar, refaça o cadastro.");
+      const cpf = cpfSchema.safeParse(currentPendingRegistration.cpf);
+      if (!cpf.success) {
+        throw new AppError(400, "CPF ausente ou inválido. Volte ao cadastro e informe um CPF válido.");
       }
 
       const userAlreadyExists = await transaction.user.findFirst({
@@ -458,9 +457,7 @@ async function verifyCitizenEmailRegistration(email: string, code: string) {
             {
               email: normalizedEmail,
             },
-            ...(currentPendingRegistration.cpf
-              ? [{ cpf: currentPendingRegistration.cpf }]
-              : []),
+            { cpf: cpf.data },
           ],
         },
         select: {
@@ -478,7 +475,7 @@ async function verifyCitizenEmailRegistration(email: string, code: string) {
           email: normalizedEmail,
           password: currentPendingRegistration.hashedPassword,
           phone: currentPendingRegistration.phone,
-          cpf: currentPendingRegistration.cpf,
+          cpf: cpf.data,
           birthDate: currentPendingRegistration.birthDate,
           role: UserRole.CITIZEN,
           emailVerifiedAt: new Date(),

@@ -15,13 +15,11 @@ const emailSchema = z
   .max(180)
   .transform((value) => value.toLowerCase());
 
-const optionalCitizenCpfSchema = z.preprocess(
-  (value) =>
-    value === null || (typeof value === "string" && value.trim() === "")
-      ? undefined
-      : value,
-  cpfSchema.optional(),
-);
+const requiredCitizenCpfSchema = z
+  .string({ error: "Informe o CPF." })
+  .trim()
+  .min(1, { error: "Informe o CPF.", abort: true })
+  .pipe(cpfSchema);
 
 export const registerSchema = z
   .object({
@@ -33,7 +31,7 @@ export const registerSchema = z
     email: emailSchema,
     password: newPasswordSchema,
     phone: z.string().trim().max(20).optional(),
-    cpf: optionalCitizenCpfSchema,
+    cpf: requiredCitizenCpfSchema,
     birthDate: birthDateSchema
       .refine(
         (value) => isAtLeastCitizenMinimumAge(parseDateOnlyToUtc(value)),
@@ -105,7 +103,7 @@ export const completeGoogleRegistrationSchema = z
       .min(3, "Nome deve ter no minimo 3 caracteres")
       .max(120),
     phone: z.string().trim().max(20).optional(),
-    cpf: optionalCitizenCpfSchema,
+    cpf: requiredCitizenCpfSchema,
     birthDate: birthDateSchema
       .refine(
         (value) =>

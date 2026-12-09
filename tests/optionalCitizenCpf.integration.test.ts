@@ -11,16 +11,17 @@ import { swaggerSpec } from "../src/config/swagger";
 import { startSocialAuthentication } from "../src/services/socialAuthService";
 import { createServiceRequest } from "../src/services/serviceRequestService";
 import { hashEmailVerificationCode } from "../src/utils/emailVerificationCode";
+import { hashPassword } from "../src/utils/hash";
 
-const prefix = "optional-cpf.";
+const prefix = "required-cpf.";
 const password = "OptionalCpfSecure!2026";
-const city = `CPF Optional ${randomUUID()}`;
+const city = `CPF Required ${randomUUID()}`;
 let server: Server;
 let baseUrl: string;
 let municipalityId: string;
 
 function registration(email: string, extra: Record<string, unknown> = {}) {
-  return { name: "Cidadão Sem CPF", email, password, birthDate: "1990-01-01", ...extra };
+  return { name: "Cidadão Teste", email, password, birthDate: "1990-01-01", ...extra };
 }
 async function request(path: string, body?: unknown, token?: string) {
   const response = await fetch(`${baseUrl}/api${path}`, {
@@ -62,21 +63,29 @@ after(async () => {
   }
 });
 
-describe("CPF opcional do cidadão", { concurrency: false }, () => {
-  it("cadastra vários cidadãos sem CPF, verifica email, faz login e permite solicitações", async () => {
-    let firstSession: any;
+describe("CPF obrigatório no cadastro do cidadão", { concurrency: false }, () => {
+  it("rejeita cadastro por e-mail sem CPF e preserva o acesso de contas antigas", async () => {
     for (const [index, extra] of [{}, { cpf: "" }, { cpf: null }, { cpf: "   " }].entries()) {
-      const email = `${prefix}email-${index}@test.local`;
-      assert.equal((await request("/auth/register", registration(email, extra))).status, 201);
-      const session = await verify(email);
-      assert.equal((await prisma.user.findUniqueOrThrow({ where: { email } })).cpf, null);
-      const login = await request("/auth/mobile/login", { email, password });
-      assert.equal(login.status, 200);
-      const profile = await request("/me", undefined, login.body.token);
-      assert.equal(profile.status, 200);
-      assert.equal(profile.body.user.cpf, null);
-      firstSession ??= session;
+      const email = prefix + "email-" + index + "@test.local";
+      const result = await request("/auth/register", registration(email, extra));
+      assert.equal(result.status, 400);
+      assert.ok(result.body.errors.some((issue: { field: string }) => issue.field === "cpf"));
+      assert.equal(await prisma.pendingCitizenRegistration.count({ where: { email } }), 0);
     }
+
+    const email = prefix + "legacy-active@test.local";
+    await prisma.user.create({
+      data: {
+        name: "Cidadão antigo", email, password: await hashPassword(password),
+        birthDate: new Date("1990-01-01"), role: UserRole.CITIZEN, emailVerifiedAt: new Date(),
+      },
+    });
+    const login = await request("/auth/mobile/login", { email, password });
+    assert.equal(login.status, 200);
+    const firstSession = login.body;
+    const profile = await request("/me", undefined, firstSession.token);
+    assert.equal(profile.status, 200);
+    assert.equal(profile.body.user.cpf, null);
     const serviceRequest = await createServiceRequest({
       categoryId: "OTHER",
       citizenId: firstSession.user.id,
@@ -105,71 +114,76 @@ describe("CPF opcional do cidadão", { concurrency: false }, () => {
     assert.equal(await prisma.pendingCitizenRegistration.count({ where: { cpf } }), 1);
     await verify(email);
     assert.equal((await request("/auth/register", registration(`${prefix}user-conflict@test.local`, { cpf }))).status, 409);
-    assert.equal((await request("/auth/register", registration(email))).status, 409);
+    assert.equal((await request("/auth/register", registration(email, { cpf }))).status, 409);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { email } })).cpf, cpf);
   });
 
-  it("não efetiva cadastro pendente com CPF inválido anterior à validação", async () => {
-    const email = `${prefix}legacy-pending@test.local`;
+  it("não efetiva cadastro pendente sem CPF válido e permite refazer com a mesma senha", async () => {
+    const email = prefix + "legacy-pending@test.local";
     const code = "123456";
-    assert.equal((await request("/auth/register", registration(email))).status, 201);
-    await prisma.pendingCitizenRegistration.update({
-      where: { email },
-      data: { cpf: "11111111111", codeHash: hashEmailVerificationCode(email, code) },
-    });
-
-    const result = await request("/auth/mobile/verify-email", { email, code });
-    assert.equal(result.status, 400);
-    assert.match(result.body.message, /CPF inválido/);
-    assert.equal(await prisma.user.count({ where: { email } }), 0);
-  });
-
-  it("permite repetir cadastro pendente sem CPF preservando senha e cooldown", async () => {
-    const email = `${prefix}retry@test.local`;
-    const body = registration(email);
+    const cpf = cpfFixture("933000003");
+    const body = registration(email, { cpf });
     assert.equal((await request("/auth/register", body)).status, 201);
-    assert.equal((await request("/auth/register", body)).status, 429);
-    await prisma.pendingCitizenRegistration.update({ where: { email }, data: { resendAvailableAt: new Date(Date.now() - 1000) } });
+
+    for (const previousCpf of [null, "11111111111"]) {
+      await prisma.pendingCitizenRegistration.update({
+        where: { email },
+        data: { cpf: previousCpf, codeHash: hashEmailVerificationCode(email, code), resendAvailableAt: new Date(0) },
+      });
+
+      const result = await request("/auth/mobile/verify-email", { email, code });
+      assert.equal(result.status, 400);
+      assert.match(result.body.message, /CPF ausente ou inválido/);
+      assert.equal(await prisma.user.count({ where: { email } }), 0);
+    }
+
     assert.equal((await request("/auth/register", { ...body, password: "DifferentSecurePassword!2026" })).status, 409);
     assert.equal((await request("/auth/register", body)).status, 201);
-    assert.equal(await prisma.pendingCitizenRegistration.count({ where: { email } }), 1);
+    await verify(email);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { email } })).cpf, cpf);
   });
 
   for (const provider of [AuthProvider.GOOGLE, AuthProvider.APPLE]) {
-    it(`${provider}: conclui cadastro sem CPF e preserva outros cadastros pendentes`, async () => {
+    it(`${provider}: exige CPF e preserva outros cadastros pendentes`, async () => {
       const email = `${prefix}${provider.toLowerCase()}@test.local`;
       const unrelatedEmail = `${prefix}unrelated-${provider.toLowerCase()}@test.local`;
-      assert.equal((await request("/auth/register", registration(email))).status, 201);
-      assert.equal((await request("/auth/register", registration(unrelatedEmail))).status, 201);
+      const isGoogle = provider === AuthProvider.GOOGLE;
+      const cpf = cpfFixture(isGoogle ? "933000004" : "933000005");
+      const unrelatedCpf = cpfFixture(isGoogle ? "933000006" : "933000007");
+      assert.equal((await request("/auth/register", registration(email, { cpf }))).status, 201);
+      assert.equal((await request("/auth/register", registration(unrelatedEmail, { cpf: unrelatedCpf }))).status, 201);
       const identity = { subject: randomUUID(), email, name: "Cidadão Social" };
       const flow = await startSocialAuthentication("test-token", async () => identity, provider);
       assert.equal(flow.nextStep, "COMPLETE_REGISTRATION");
       if (flow.nextStep !== "COMPLETE_REGISTRATION") throw new Error("Expected registration flow");
       const path = `/auth/mobile/${provider.toLowerCase()}/complete-registration`;
-      const invalid = await request(path, { continuationToken: flow.continuationToken, name: identity.name, birthDate: "1990-01-01", cpf: "52998224726" });
-      assert.equal(invalid.status, 400);
-      assert.ok(invalid.body.errors.some((issue: { field: string }) => issue.field === "cpf"));
+      const body = { continuationToken: flow.continuationToken, name: identity.name, birthDate: "1990-01-01" };
+      for (const invalidCpf of [undefined, null, "", "52998224726"]) {
+        const invalid = await request(path, { ...body, cpf: invalidCpf });
+        assert.equal(invalid.status, 400);
+        assert.ok(invalid.body.errors.some((issue: { field: string }) => issue.field === "cpf"));
+      }
       assert.equal(await prisma.user.count({ where: { email } }), 0);
-      const result = await request(path, { continuationToken: flow.continuationToken, name: identity.name, birthDate: "1990-01-01" });
+      const result = await request(path, { ...body, cpf });
       assert.equal(result.status, 201);
       const user = await prisma.user.findUniqueOrThrow({ where: { email } });
-      assert.equal(user.cpf, null);
+      assert.equal(user.cpf, cpf);
       assert.equal(await prisma.pendingCitizenRegistration.count({ where: { email } }), 0);
       assert.equal(await prisma.pendingCitizenRegistration.count({ where: { email: unrelatedEmail } }), 1);
       const login = await startSocialAuthentication("test-token", async () => identity, provider);
       assert.equal(login.nextStep, "AUTHENTICATED");
       if (login.nextStep !== "AUTHENTICATED") throw new Error("Expected authenticated flow");
       assert.equal(login.user.id, user.id);
-      assert.equal((await request("/me", undefined, login.token)).body.user.cpf, null);
+      assert.equal((await request("/me", undefined, login.token)).body.user.cpf, cpf);
     });
   }
 
-  it("documenta CPF opcional nos três caminhos de cadastro", () => {
+  it("documenta CPF obrigatório nos três caminhos de cadastro", () => {
     const document = swaggerSpec as any;
     for (const path of ["/auth/register", "/auth/mobile/google/complete-registration", "/auth/mobile/apple/complete-registration"]) {
       const schema = document.paths[path].post.requestBody.content["application/json"].schema;
-      assert.equal(schema.required.includes("cpf"), false);
-      assert.match(schema.properties.cpf.description, /Opcional/);
+      assert.equal(schema.required.includes("cpf"), true);
+      assert.match(schema.properties.cpf.description, /Obrigatório/);
     }
   });
 });
