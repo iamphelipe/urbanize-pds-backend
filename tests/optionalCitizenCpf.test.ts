@@ -7,13 +7,15 @@ const citizen = { name: "Cidadão Teste", email: "cpf-optional@test.local", pass
 const social = { name: citizen.name, continuationToken: "a".repeat(64), birthDate: citizen.birthDate };
 
 for (const [label, schema, base] of [["email", registerSchema, citizen], ["social", completeGoogleRegistrationSchema, social]] as const) {
-  test(`${label}: CPF omission, null and empty values are optional`, () => {
-    assert.equal(schema.parse(base).cpf, undefined);
+  test(`${label}: rejects CPF omission, null and empty values`, () => {
+    assert.equal(schema.safeParse(base).success, false);
     for (const cpf of [undefined, null, "", "   "]) {
-      assert.equal(schema.parse({ ...base, cpf }).cpf, undefined);
+      const result = schema.safeParse({ ...base, cpf });
+      assert.equal(result.success, false);
+      assert.deepEqual(result.error?.issues.map(issue => issue.path), [["cpf"]]);
     }
   });
-  test(`${label}: validates a CPF when provided`, () => {
+  test(`${label}: validates the required CPF`, () => {
     assert.equal(schema.parse({ ...base, cpf: " 01234567890 " }).cpf, "01234567890");
     for (const cpf of ["123", "123456789012", "abcdefghijk", 12345678901, "00000000000", "11111111111", "52998224715", "52998224726"]) {
       assert.equal(schema.safeParse({ ...base, cpf }).success, false);
