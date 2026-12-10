@@ -73,6 +73,7 @@ test("sinalização respeita escopo; decisão do Admin bloqueia só novos envios
     categoryId: "OTHER", imageUrls: [],
   };
   const { serviceRequest } = await createServiceRequestWithMetadata(data);
+  assert.ok(serviceRequest);
   await prisma.serviceRequest.update({ where: { id: serviceRequest.id }, data: { departmentId: departments[0] } });
   const reportPath = `/service-requests/${serviceRequest.id}/abuse-reports`;
   const report = { reason: "SPAM", note: "Há indícios de repetição intencional." };
