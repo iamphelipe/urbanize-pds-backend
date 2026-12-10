@@ -193,6 +193,9 @@ model User {
   accountStatus   UserAccountStatus @default(ACTIVE)
   sessionVersion  Int               @default(0)
   emailVerifiedAt DateTime?
+  requestSuspendedUntil DateTime?
+  abuseReports ServiceRequestAbuseReport[] @relation("AbuseReportReporter")
+  reviewedAbuseReports ServiceRequestAbuseReport[] @relation("AbuseReportReviewer")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -421,6 +424,7 @@ model ServiceRequest {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  abuseReports ServiceRequestAbuseReport[]
   histories ServiceRequestHistory[]
   images    ServiceRequestImage[]
 
@@ -962,4 +966,39 @@ model AppleTokenRevocationTask {
   nextAttemptAt DateTime @default(now())
   createdAt DateTime @default(now())
   @@index([nextAttemptAt])
+}
+
+enum AbuseReportReason {
+  SPAM
+  FALSE_INFORMATION
+  OFFENSIVE_CONTENT
+  OTHER
+}
+
+enum AbuseReportStatus {
+  PENDING
+  DISMISSED
+  SUSPENDED
+}
+
+model ServiceRequestAbuseReport {
+  id               String @id @default(uuid())
+  serviceRequestId String
+  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  reporterId       String?
+  reporter         User? @relation("AbuseReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  reviewerId       String?
+  reviewer         User? @relation("AbuseReportReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reason           AbuseReportReason
+  note             String
+  status           AbuseReportStatus @default(PENDING)
+  decisionNote     String?
+  reviewedAt       DateTime?
+  suspensionUntil  DateTime?
+  createdAt        DateTime @default(now())
+
+  @@unique([serviceRequestId, reporterId])
+  @@index([status, createdAt])
+  @@index([reporterId])
+  @@index([reviewerId])
 }

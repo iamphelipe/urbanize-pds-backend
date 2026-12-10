@@ -312,6 +312,21 @@ async function createServiceRequestWithMetadata(
 
   try {
     serviceRequest = await prisma.$transaction(async (tx) => {
+    const [citizen] = await tx.$queryRaw<{ requestSuspendedUntil: Date | null }[]>`
+      SELECT "requestSuspendedUntil" FROM "User"
+      WHERE "id" = ${data.citizenId}
+      FOR UPDATE
+    `;
+    if (citizen?.requestSuspendedUntil && citizen.requestSuspendedUntil > new Date()) {
+      const until = new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo",
+      }).format(citizen.requestSuspendedUntil);
+      throw new AppError(
+        403,
+        `Novos envios estão suspensos até ${until} (horário de Brasília). Você ainda pode acompanhar suas solicitações e falar com o suporte.`,
+      );
+    }
+
     const serviceCategory = categoryId !== "OTHER"
       ? await tx.serviceCategory.findFirst({
           where: {
