@@ -6378,7 +6378,7 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
     );
     assert.match(
       JSON.stringify(document.paths["/auth/register"].post),
-      /"required":\["name","email","password","birthDate"\]/,
+      /"required":\["name","email","password","cpf","birthDate"\]/,
     );
     assert.match(
       JSON.stringify(document.paths["/auth/register"].post),
