@@ -1,3 +1,4 @@
+import { abuseReportRoutes } from "./abuseReportRoutes";
 import { managementReportRoutes } from "./managementReportRoutes";
 import { mobileAppleChallenge, mobileAppleAuthentication, completeMobileAppleRegistration, verifyMobileAppleAccountLink, resendMobileAppleAccountLinkCode } from "../controllers/appleAuthController";
 import { Router } from "express";
@@ -171,6 +172,7 @@ import {
 } from "../middlewares/rateLimitMiddleware";
 
 const routes = Router();
+routes.use(abuseReportRoutes);
 routes.use("/reports/management", managementReportRoutes);
 
 routes.get("/", (request, response) => {
