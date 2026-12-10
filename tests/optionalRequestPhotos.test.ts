@@ -14,6 +14,7 @@ function loadService() {
   const history: any[] = [];
   const snapshot = () => structuredClone(request);
   const tx = {
+    $queryRaw: async () => [{ requestSuspendedUntil: null }],
     serviceRequest: {
       create: async ({ data }: any) => { Object.assign(request, data, { status: "RECEIVED" }); return snapshot(); },
       findUnique: async () => snapshot(),
