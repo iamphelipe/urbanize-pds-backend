@@ -1,5 +1,5 @@
 import { AppError } from "../errors/AppError";
-import { Prisma, UserAccountStatus, UserRole } from "@prisma/client";
+import { UserAccountStatus, UserRole } from "@prisma/client";
 
 import { comparePassword, hashPassword } from "../utils/hash";
 
@@ -106,52 +106,28 @@ async function requestPasswordRecovery(email: string) {
     now.getTime() + PASSWORD_RECOVERY_RESEND_COOLDOWN_MS,
   );
 
-  let recoveryStored = false;
+  const recoveryStored = await prisma.$transaction(async (transaction) => {
+    // Serialize with an administrative email change before issuing codes.
+    const [account] = await transaction.$queryRaw<{ email: string }[]>`
+      SELECT "email" FROM "User" WHERE "id" = ${user.id} FOR UPDATE
+    `;
+    if (account?.email !== normalizedEmail) return false;
 
-  if (existingRecovery) {
-    const updateResult = await prisma.passwordRecovery.updateMany({
-      where: {
-        id: existingRecovery.id,
-        resendAvailableAt: {
-          lte: now,
-        },
-      },
+    const updated = await transaction.passwordRecovery.updateMany({
+      where: { userId: user.id, resendAvailableAt: { lte: now } },
       data: {
-        codeHash,
-        attempts: 0,
-        codeExpiresAt,
-        resendAvailableAt,
-        resetTokenHash: null,
-        resetTokenExpiresAt: null,
-        verifiedAt: null,
-        usedAt: null,
+        codeHash, attempts: 0, codeExpiresAt, resendAvailableAt,
+        resetTokenHash: null, resetTokenExpiresAt: null, verifiedAt: null, usedAt: null,
       },
     });
+    if (updated.count === 1) return true;
 
-    recoveryStored = updateResult.count === 1;
-  } else {
-    try {
-      await prisma.passwordRecovery.create({
-        data: {
-          userId: user.id,
-          codeHash,
-          attempts: 0,
-          codeExpiresAt,
-          resendAvailableAt,
-        },
-      });
-
-      recoveryStored = true;
-    } catch (error) {
-      const concurrentRequest =
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002";
-
-      if (!concurrentRequest) {
-        throw error;
-      }
-    }
-  }
+    const created = await transaction.passwordRecovery.createMany({
+      data: [{ userId: user.id, codeHash, attempts: 0, codeExpiresAt, resendAvailableAt }],
+      skipDuplicates: true,
+    });
+    return created.count === 1;
+  });
 
   if (!recoveryStored) {
     await waitForMinimumResponseTime(startedAt);
@@ -354,30 +330,10 @@ async function resetPasswordWithRecovery({
   const usedAt = new Date();
 
   await prisma.$transaction(async (transaction) => {
-    const tokenClaim = await transaction.passwordRecovery.updateMany({
-      where: {
-        id: recovery.id,
-        userId: recovery.user.id,
-        resetTokenHash,
-        resetTokenExpiresAt: {
-          gt: new Date(),
-        },
-        usedAt: null,
-      },
-      data: {
-        usedAt,
-        resetTokenHash: null,
-        resetTokenExpiresAt: null,
-      },
-    });
-
-    if (tokenClaim.count !== 1) {
-      throw new AppError(400, "Token de recuperação inválido ou expirado");
-    }
-
     const userUpdate = await transaction.user.updateMany({
       where: {
         id: recovery.user.id,
+        email: recovery.user.email,
         isActive: true,
         accountStatus: UserAccountStatus.ACTIVE,
         password: recovery.user.password,
@@ -404,6 +360,27 @@ async function resetPasswordWithRecovery({
     });
 
     if (userUpdate.count !== 1) {
+      throw new AppError(400, "Token de recuperação inválido ou expirado");
+    }
+
+    const tokenClaim = await transaction.passwordRecovery.updateMany({
+      where: {
+        id: recovery.id,
+        userId: recovery.user.id,
+        resetTokenHash,
+        resetTokenExpiresAt: {
+          gt: new Date(),
+        },
+        usedAt: null,
+      },
+      data: {
+        usedAt,
+        resetTokenHash: null,
+        resetTokenExpiresAt: null,
+      },
+    });
+
+    if (tokenClaim.count !== 1) {
       throw new AppError(400, "Token de recuperação inválido ou expirado");
     }
 

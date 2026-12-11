@@ -134,6 +134,26 @@ test("Admin gerencia secretarias e recupera acesso de servidores com troca obrig
   );
   assert.equal((await listed("unassigned", "ADMIN", manager.token)).body.meta.total, 0);
 
+  const changeEmailPath = `/users/${executor.user.id}`;
+  const newEmail = `${prefix}.alterado@test.local`;
+  const changeEmail = { email: `  ${newEmail.toUpperCase()}  `, confirmEmailChange: true };
+  assert.equal((await api(changeEmailPath, "PATCH", changeEmail, manager.token)).status, 403);
+  assert.equal((await api(changeEmailPath, "PATCH", { email: newEmail }, admin.token)).status, 400);
+  assert.equal((await api(changeEmailPath, "PATCH", { ...changeEmail, email: citizen.user.email }, admin.token)).status, 409);
+  const executorRefresh = await createRefreshToken(executor.user.id);
+  const staleRecovery = await prisma.passwordRecovery.create({ data: {
+    userId: executor.user.id, codeHash: "fixture-old-email",
+    codeExpiresAt: new Date(Date.now() + 60_000), resendAvailableAt: new Date(),
+  } });
+  const changedEmail = await api(changeEmailPath, "PATCH", changeEmail, admin.token);
+  assert.equal(changedEmail.status, 200, JSON.stringify(changedEmail.body));
+  assert.equal(changedEmail.body.email, newEmail);
+  assert.equal((await api("/me", "GET", undefined, executor.token)).status, 401);
+  assert.equal((await api("/auth/mobile/refresh", "POST", { refreshToken: executorRefresh })).status, 401);
+  assert.equal(await prisma.passwordRecovery.findUnique({ where: { id: staleRecovery.id } }), null);
+  assert.equal((await api("/auth/login", "POST", { email: executor.user.email, password })).status, 401);
+  assert.equal((await api("/auth/login", "POST", { email: newEmail, password })).status, 200);
+
   const reset = (id: string, token = admin.token) => api(`/users/${id}/temporary-password`, "POST", undefined, token);
   assert.equal((await reset(secretary.user.id, manager.token)).status, 403);
   assert.equal((await reset(citizen.user.id)).status, 404);

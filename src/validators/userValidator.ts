@@ -14,12 +14,14 @@ export const resetUserPasswordSchema = z.object({
 export const updateUserSchema = z
   .object({
     name: z.string().trim().min(2).max(120).optional(),
+    email: z.string().trim().email().max(180).toLowerCase().optional(),
+    confirmEmailChange: z.literal(true).optional(),
     phone: z.string().trim().max(20).optional(),
     birthDate: birthDateSchema.optional(),
     municipalityId: z.string().uuid().optional(),
   })
   .strict()
-  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+  .refine(({ confirmEmailChange: _confirmation, ...fields }) => Object.values(fields).some((value) => value !== undefined), {
     message: "Informe ao menos um campo permitido para atualização",
   });
 

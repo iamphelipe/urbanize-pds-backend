@@ -1,4 +1,4 @@
-import { Prisma, UserRole } from "@prisma/client";
+import { Prisma, UserAccountStatus, UserRole } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { hashPassword } from "../utils/hash";
 import { AppError } from "../errors/AppError";
@@ -85,6 +85,8 @@ interface UpdateUserData {
   userId: string;
   adminId: string;
   name?: string;
+  email?: string;
+  confirmEmailChange?: true;
   phone?: string;
   birthDate?: string;
   municipalityId?: string;
@@ -1008,6 +1010,8 @@ async function updateUserService({
   requesterRole,
   requesterMunicipalityId,
   name,
+  email,
+  confirmEmailChange,
   phone,
   birthDate,
   municipalityId,
@@ -1017,6 +1021,10 @@ async function updateUserService({
     requesterRole,
     requesterMunicipalityId,
   });
+
+  if (email !== undefined && requesterRole !== UserRole.ADMIN) {
+    throw new AppError(403, "Somente o administrador pode alterar o e-mail de outro usuário.");
+  }
 
   if (userId === adminId) {
     throw new Error("Você não pode editar seu próprio usuário por esta rota");
@@ -1028,6 +1036,15 @@ async function updateUserService({
 
   if (!user) {
     throw new Error("Usuário não encontrado");
+  }
+
+  const normalizedEmail = email === undefined ? undefined : normalizeUserEmail(email);
+  const emailChanged = normalizedEmail !== undefined && normalizedEmail !== normalizeUserEmail(user.email);
+  if (emailChanged) {
+    if (!confirmEmailChange) throw new AppError(400, "Confirme que o novo e-mail pertence ao titular da conta.");
+    if (user.accountStatus !== UserAccountStatus.ACTIVE) {
+      throw new AppError(409, "Não é possível alterar o e-mail de uma conta em processo de exclusão.");
+    }
   }
 
   if (municipalityId !== undefined && user.role === UserRole.ADMIN) {
@@ -1083,7 +1100,15 @@ async function updateUserService({
     }
   }
 
-  return prisma.$transaction(async (tx) => {
+  return runWithUserIdentityProtection(() => prisma.$transaction(async (tx) => {
+    const changedAt = new Date();
+    if (emailChanged) {
+      const existing = await tx.user.findFirst({
+        where: { id: { not: userId }, email: { equals: normalizedEmail, mode: "insensitive" } },
+        select: { id: true },
+      });
+      if (existing) throw new AppError(409, "Este e-mail já está em uso.");
+    }
     const claim = await tx.user.updateMany({
       where: {
         id: userId,
@@ -1091,13 +1116,15 @@ async function updateUserService({
         municipalityId: user.municipalityId,
         departmentId: user.departmentId,
         sessionVersion: user.sessionVersion,
+        ...(emailChanged && { email: user.email, accountStatus: UserAccountStatus.ACTIVE }),
       },
       data: {
         ...(name && { name }),
+        ...(emailChanged && { email: normalizedEmail, emailVerifiedAt: changedAt }),
         ...(phone !== undefined && { phone }),
         ...(birthDate && { birthDate: new Date(birthDate) }),
         ...(municipalityId && { municipalityId }),
-        ...(municipalityChanged && {
+        ...((municipalityChanged || emailChanged) && {
           sessionVersion: {
             increment: 1,
           },
@@ -1140,20 +1167,26 @@ async function updateUserService({
       throw new AppError(409, "Usuário foi alterado por outra operação");
     }
 
-    if (municipalityChanged) {
+    if (municipalityChanged || emailChanged) {
       await tx.refreshToken.updateMany({
         where: {
           userId,
           revokedAt: null,
         },
         data: {
-          revokedAt: new Date(),
+          revokedAt: changedAt,
         },
       });
     }
 
+    if (emailChanged) {
+      await tx.passwordRecovery.deleteMany({ where: { userId } });
+      await tx.pendingCitizenEmailChange.deleteMany({ where: { userId } });
+      await tx.pendingSocialAuthentication.deleteMany({ where: { targetUserId: userId } });
+    }
+
     return updatedUser;
-  });
+  }));
 }
 
 async function resetUserPasswordService({
