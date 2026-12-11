@@ -50,6 +50,7 @@ import {
   createExecutor,
   createDepartmentManager,
   listUsersController,
+  getAdminUserAddressController,
   updateUserRoleController,
   updateUserStatusController,
   updateUserController,
@@ -408,6 +409,13 @@ routes.get(
   authMiddleware,
   roleMiddleware(["ADMIN", "MANAGER"]),
   listUsersController,
+);
+
+routes.get(
+  "/users/:userId/address",
+  authMiddleware,
+  roleMiddleware(["ADMIN"]),
+  getAdminUserAddressController,
 );
 
 routes.patch(

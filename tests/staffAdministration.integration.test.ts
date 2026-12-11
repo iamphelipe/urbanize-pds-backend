@@ -55,6 +55,21 @@ test("Admin gerencia secretarias e recupera acesso de servidores com troca obrig
   const admin = await actor("ADMIN");
   const manager = await actor("MANAGER", municipalityId);
   const citizen = await actor("CITIZEN");
+  await prisma.citizenAddress.create({ data: {
+    userId: citizen.user.id, street: "Rua de teste", district: "Centro", city: "Goiânia", state: "GO",
+    number: "20", latitude: -16, longitude: -49,
+  } });
+  const addressPath = `/users/${citizen.user.id}/address`;
+  assert.equal((await api(addressPath)).status, 401);
+  assert.equal((await api(addressPath, "GET", undefined, manager.token)).status, 403);
+  const address = await api(addressPath, "GET", undefined, admin.token);
+  assert.equal(address.status, 200);
+  assert.equal(address.body.address.street, "Rua de teste");
+  assert.equal(address.body.address.city, "Goiânia");
+  assert.equal(address.body.address.latitude, undefined);
+  assert.equal(address.body.address.userId, undefined);
+  assert.equal((await api(`/users/${manager.user.id}/address`, "GET", undefined, admin.token)).body.address, null);
+
   const created = await api("/departments", "POST", { name: "Secretaria alfa", municipalityId }, admin.token);
   assert.equal(created.status, 201);
   assert.equal(created.body.municipalityId, municipalityId);

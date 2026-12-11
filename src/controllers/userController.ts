@@ -280,3 +280,27 @@ export async function updateExecutorController(
 
   return res.json(updatedExecutor);
 }
+
+export async function getAdminUserAddressController(req: Request, res: Response) {
+  const { userId } = userIdParamSchema.parse(req.params);
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      citizenAddress: {
+        select: {
+          street: true,
+          number: true,
+          noNumber: true,
+          complement: true,
+          noComplement: true,
+          district: true,
+          city: true,
+          state: true,
+          zipCode: true,
+        },
+      },
+    },
+  });
+  if (!user) throw new AppError(404, "Usuário não encontrado.");
+  return res.set("Cache-Control", "no-store").json({ address: user.citizenAddress });
+}
