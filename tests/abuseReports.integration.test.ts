@@ -9,7 +9,7 @@ import { env } from "../src/config/env";
 import { prisma } from "../src/lib/prisma";
 import { createServiceRequestWithMetadata } from "../src/services/serviceRequestService";
 
-test("sinalização respeita escopo; decisão do Admin bloqueia só novos envios até o prazo", async (t) => {
+test("Admin pode revogar uma suspensão sem apagar a decisão ou liberar outras suspensões ativas", async (t) => {
   const key = randomUUID().slice(0, 8);
   const cities: string[] = [];
   const departments: string[] = [];
@@ -106,6 +106,36 @@ test("sinalização respeita escopo; decisão do Admin bloqueia só novos envios
   await assert.rejects(createServiceRequestWithMetadata(next), { statusCode: 403, message: /^Novos envios estão suspensos até/ });
   assert.equal(await prisma.serviceRequest.count({ where: { citizenId: citizen.id } }), 1);
 
-  await prisma.user.update({ where: { id: citizen.id }, data: { requestSuspendedUntil: new Date(Date.now() - 1000) } });
+  const revoke = { note: "A suspensão foi aplicada por engano." };
+  const revokePath = (id: string) => `/abuse-reports/${id}/revoke-suspension`;
+  assert.equal((await api(revokePath(items[0].id), admin.token, revoke)).status, 409);
+  assert.equal((await api(revokePath(items[1].id), manager.token, revoke)).status, 403);
+  assert.equal((await api(revokePath(items[1].id), admin.token, { note: "" })).status, 400);
+
+  const anotherManager = await actor("MANAGER", city.id);
+  assert.equal((await api(reportPath, anotherManager.token, report)).status, 201);
+  const pending = (await api("/abuse-reports", admin.token)).body.items[0];
+  assert.equal((await api(`/abuse-reports/${pending.id}/review`, admin.token, { ...suspension, days: 7 })).status, 200);
+  const stillSuspended = await api(revokePath(pending.id), admin.token, revoke);
+  assert.equal(stillSuspended.status, 200);
+  assert.equal(
+    stillSuspended.body.remainingUntil,
+    reviewed.body.items.find((item: { id: string }) => item.id === items[1].id).suspensionUntil,
+  );
+  await assert.rejects(createServiceRequestWithMetadata(next), { statusCode: 403 });
+
+  const responses = await Promise.all([
+    api(revokePath(items[1].id), admin.token, revoke),
+    api(revokePath(items[1].id), admin.token, revoke),
+  ]);
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
+  assert.equal(responses.find(({ status }) => status === 200)?.body.remainingUntil, null);
+  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: citizen.id } })).requestSuspendedUntil, null);
+  const audit = (await api("/abuse-reports?status=REVIEWED", admin.token)).body.items
+    .find((item: { id: string }) => item.id === items[1].id);
+  assert.equal(audit.decisionNote, suspension.note);
+  assert.equal(audit.revocationNote, revoke.note);
+  assert.equal(audit.revokedBy.name, "ADMIN");
+  assert.ok(audit.revokedAt);
   assert.equal((await createServiceRequestWithMetadata(next)).created, true);
 });

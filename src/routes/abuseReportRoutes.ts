@@ -22,6 +22,17 @@ const queueQuery = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
 });
 
+async function lockCitizen(tx: Prisma.TransactionClient, citizenId: string | null) {
+  if (!citizenId) throw new AppError(409, "Este cadastro de cidadão não está mais disponível.");
+  const [citizen] = await tx.$queryRaw<{ requestSuspendedUntil: Date | null }[]>`
+    SELECT "requestSuspendedUntil" FROM "User"
+    WHERE "id" = ${citizenId} AND "role" = 'CITIZEN'
+    FOR UPDATE
+  `;
+  if (!citizen) throw new AppError(409, "Este cadastro de cidadão não está mais disponível.");
+  return { id: citizenId, ...citizen };
+}
+
 abuseReportRoutes.post(
   "/service-requests/:id/abuse-reports",
   authMiddleware,
@@ -76,6 +87,8 @@ abuseReportRoutes.get("/abuse-reports", authMiddleware, roleMiddleware(["ADMIN"]
     select: {
       id: true, status: true, reason: true, createdAt: true, note: true,
       decisionNote: true, reviewedAt: true, suspensionUntil: true,
+      revokedAt: true, revocationNote: true,
+      revokedBy: { select: { name: true } },
       reviewer: { select: { name: true } },
       reporter: { select: { name: true, role: true } },
       serviceRequest: {
@@ -86,7 +99,7 @@ abuseReportRoutes.get("/abuse-reports", authMiddleware, roleMiddleware(["ADMIN"]
       },
     },
   });
-  res.json({ checkedAt: new Date().toISOString(), items: items.slice(0, pageSize), hasNext: items.length > pageSize && page < 10_000 });
+  res.json({ checkedAt: new Date().toISOString(), canRevokeSuspensions: true, items: items.slice(0, pageSize), hasNext: items.length > pageSize && page < 10_000 });
 });
 
 abuseReportRoutes.post(
@@ -112,6 +125,8 @@ abuseReportRoutes.post(
       });
       if (!report) throw new AppError(404, "Sinalização não encontrada.");
 
+      // Todas as mudanças de suspensão usam primeiro o mesmo lock do cidadão.
+      const citizen = suspensionUntil ? await lockCitizen(tx, report.serviceRequest.citizenId) : null;
       const updated = await tx.serviceRequestAbuseReport.updateMany({
         where: { id: id.data, status: "PENDING" },
         data: {
@@ -124,23 +139,60 @@ abuseReportRoutes.post(
       });
       if (!updated.count) throw new AppError(409, "Esta sinalização já foi analisada.");
 
-      if (suspensionUntil) {
-        const citizenId = report.serviceRequest.citizenId;
-        const citizens = citizenId && await tx.$queryRaw<{ requestSuspendedUntil: Date | null }[]>`
-          SELECT "requestSuspendedUntil" FROM "User"
-          WHERE "id" = ${citizenId} AND "role" = 'CITIZEN'
-          FOR UPDATE
-        `;
-        if (!citizens || !citizens[0]) throw new AppError(409, "Este cadastro de cidadão não está mais disponível.");
-        const currentUntil = citizens[0].requestSuspendedUntil;
-        if (!currentUntil || currentUntil < suspensionUntil) {
-          await tx.user.update({ where: { id: citizenId! }, data: { requestSuspendedUntil: suspensionUntil } });
-        } else {
-          await tx.serviceRequestAbuseReport.update({ where: { id: id.data }, data: { suspensionUntil: currentUntil } });
-        }
+      if (suspensionUntil && citizen &&
+        (!citizen.requestSuspendedUntil || citizen.requestSuspendedUntil < suspensionUntil)) {
+        await tx.user.update({ where: { id: citizen.id }, data: { requestSuspendedUntil: suspensionUntil } });
       }
     });
 
     res.json({ message: suspensionUntil ? "Novos envios suspensos temporariamente." : "Sinalização arquivada." });
+  },
+);
+
+abuseReportRoutes.post(
+  "/abuse-reports/:id/revoke-suspension",
+  authMiddleware,
+  roleMiddleware(["ADMIN"]),
+  async (req, res) => {
+    const id = z.uuid().safeParse(req.params.id);
+    const body = z.object({ note }).safeParse(req.body);
+    if (!id.success || !body.success) {
+      throw new AppError(400, "Escreva uma justificativa de 10 a 500 caracteres.");
+    }
+
+    const remainingUntil = await prisma.$transaction(async (tx) => {
+      const report = await tx.serviceRequestAbuseReport.findUnique({
+        where: { id: id.data },
+        select: { serviceRequest: { select: { citizenId: true } } },
+      });
+      if (!report) throw new AppError(404, "Sinalização não encontrada.");
+      const citizen = await lockCitizen(tx, report.serviceRequest.citizenId);
+      const now = new Date();
+      const updated = await tx.serviceRequestAbuseReport.updateMany({
+        where: { id: id.data, status: "SUSPENDED", revokedAt: null, suspensionUntil: { gt: now } },
+        data: { revokedAt: now, revokedById: req.user.id, revocationNote: body.data.note },
+      });
+      if (!updated.count) throw new AppError(409, "Esta sinalização não tem uma suspensão ativa para revogar.");
+
+      const { _max } = await tx.serviceRequestAbuseReport.aggregate({
+        where: {
+          status: "SUSPENDED", revokedAt: null, suspensionUntil: { gt: now },
+          serviceRequest: { citizenId: citizen.id },
+        },
+        _max: { suspensionUntil: true },
+      });
+      await tx.user.update({
+        where: { id: citizen.id },
+        data: { requestSuspendedUntil: _max.suspensionUntil },
+      });
+      return _max.suspensionUntil;
+    });
+
+    res.json({
+      message: remainingUntil
+        ? "Suspensão revogada. O cidadão ainda tem outra suspensão ativa."
+        : "Suspensão revogada. O cidadão já pode enviar novas solicitações.",
+      remainingUntil,
+    });
   },
 );
