@@ -175,28 +175,26 @@ export async function listUsersController(req: Request, res: Response) {
     throw new Error("Gestor não está vinculado a nenhum município");
   }
 
+  const managerRoles: UserRole[] = [
+    UserRole.CITIZEN,
+    UserRole.DEPARTMENT_MANAGER,
+    UserRole.EXECUTOR,
+  ];
+
   const result = await listUsersService({
     page: query.page,
     limit: query.limit,
     search: query.search,
-    role:
-  loggedUserRole === "ADMIN" && query.role
-    ? query.role
-    : undefined,
-
-roles:
-  loggedUserRole === "MANAGER"
-    ? [
-        UserRole.CITIZEN,
-        UserRole.DEPARTMENT_MANAGER,
-        UserRole.EXECUTOR,
-      ]
-    : undefined,
+    role: loggedUserRole === "ADMIN" ? query.role : undefined,
+    roles: loggedUserRole === "MANAGER"
+      ? managerRoles.filter((role) => !query.role || query.role === role)
+      : undefined,
 
     municipalityId:
       loggedUserRole === "MANAGER"
         ? loggedUserMunicipalityId
         : query.municipalityId,
+    municipalityFolder: loggedUserRole === "ADMIN" ? query.municipalityFolder : undefined,
 
     isActive: query.isActive,
   });

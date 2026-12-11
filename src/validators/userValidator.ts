@@ -41,5 +41,6 @@ export const listUsersQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   role: z.nativeEnum(UserRole).optional(),
   municipalityId: z.string().uuid().optional(),
+  municipalityFolder: z.union([z.uuid(), z.literal("unassigned")]).optional(),
   isActive: booleanQuerySchema.optional(),
 });

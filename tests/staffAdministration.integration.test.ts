@@ -99,6 +99,41 @@ test("Admin gerencia secretarias e recupera acesso de servidores com troca obrig
   assert.equal((await api(move, "PATCH", { departmentId: newDepartment.body.id }, admin.token)).status, 200);
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: executor.user.id } })).departmentId, newDepartment.body.id);
 
+  const cityCitizen = await actor("CITIZEN");
+  const outsideCitizen = await actor("CITIZEN");
+  const directlyLinkedCitizen = await actor("CITIZEN", otherMunicipalityId);
+  await prisma.citizenAddress.createMany({
+    data: [
+      { userId: cityCitizen.user.id, state: "GO" },
+      { userId: outsideCitizen.user.id, state: "TO" },
+      { userId: directlyLinkedCitizen.user.id, state: "GO" },
+    ].map((address) => ({
+      ...address, city: `Municipio ${prefix}`, street: "Rua de teste", district: "Centro", noNumber: true,
+    })),
+  });
+
+  async function listed(folder: string, role: UserRole, token = admin.token, limit = 100) {
+    return api(`/users?municipalityFolder=${folder}&role=${role}&limit=${limit}&search=${prefix}`, "GET", undefined, token);
+  }
+  const localCitizens = await listed(municipalityId, "CITIZEN", admin.token, 1);
+  assert.equal(localCitizens.status, 200);
+  assert.equal(localCitizens.body.meta.municipalityFolder, municipalityId);
+  assert.equal(localCitizens.body.meta.total, 1);
+  assert.deepEqual(localCitizens.body.data.map((user: { id: string }) => user.id), [cityCitizen.user.id]);
+  const otherCitizens = await listed(otherMunicipalityId, "CITIZEN");
+  assert.deepEqual(otherCitizens.body.data.map((user: { id: string }) => user.id), [directlyLinkedCitizen.user.id]);
+  const unassigned = await listed("unassigned", "CITIZEN");
+  assert.ok(unassigned.body.data.some((user: { id: string }) => user.id === outsideCitizen.user.id));
+  assert.ok(!unassigned.body.data.some((user: { id: string }) => user.id === cityCitizen.user.id || user.id === directlyLinkedCitizen.user.id));
+  assert.deepEqual((await listed("unassigned", "ADMIN")).body.data.map((user: { id: string }) => user.id), [admin.user.id]);
+  const managersExecutors = await listed(otherMunicipalityId, "EXECUTOR", manager.token);
+  assert.equal(managersExecutors.body.meta.municipalityFolder, undefined);
+  assert.deepEqual(
+    new Set(managersExecutors.body.data.map((user: { id: string }) => user.id)),
+    new Set([madeExecutor.body.id, executor.user.id]),
+  );
+  assert.equal((await listed("unassigned", "ADMIN", manager.token)).body.meta.total, 0);
+
   const reset = (id: string, token = admin.token) => api(`/users/${id}/temporary-password`, "POST", undefined, token);
   assert.equal((await reset(secretary.user.id, manager.token)).status, 403);
   assert.equal((await reset(citizen.user.id)).status, 404);

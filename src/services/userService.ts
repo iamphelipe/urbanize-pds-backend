@@ -64,6 +64,7 @@ interface ListUsersParams {
   role?: UserRole;
   roles?: UserRole[];
   municipalityId?: string;
+  municipalityFolder?: string;
   isActive?: boolean;
   departmentId?: string;
 }
@@ -412,6 +413,49 @@ async function createDepartmentManagerService(
   return runWithUserIdentityProtection(createDepartmentManager);
 }
 
+function citizenAddressInMunicipality({ name, state }: { name: string; state: string }): Prisma.CitizenAddressWhereInput {
+  const cityNames = [...new Set([name, name.normalize("NFD").replace(/\p{Diacritic}/gu, "")])];
+  return {
+    city: { in: cityNames, mode: Prisma.QueryMode.insensitive },
+    state: { equals: state, mode: Prisma.QueryMode.insensitive },
+  };
+}
+
+async function userMunicipalityFolderWhere(folder: string): Promise<Prisma.UserWhereInput> {
+  if (folder === "unassigned") {
+    const municipalities = await prisma.municipality.findMany({
+      select: { name: true, state: true },
+    });
+    return {
+      municipalityId: null,
+      ...(municipalities.length > 0 && {
+        NOT: {
+          role: UserRole.CITIZEN,
+          citizenAddress: { is: { OR: municipalities.map(citizenAddressInMunicipality) } },
+        },
+      }),
+    };
+  }
+
+  const municipality = await prisma.municipality.findUnique({
+    where: { id: folder },
+    select: { name: true, state: true },
+  });
+
+  if (!municipality) throw new AppError(404, "Município não encontrado.");
+
+  return {
+    OR: [
+      { municipalityId: folder },
+      {
+        role: UserRole.CITIZEN,
+        municipalityId: null,
+        citizenAddress: { is: citizenAddressInMunicipality(municipality) },
+      },
+    ],
+  };
+}
+
 async function listUsersService({
   page = 1,
   limit = 10,
@@ -419,6 +463,7 @@ async function listUsersService({
   role,
   roles,
   municipalityId,
+  municipalityFolder,
   isActive,
   departmentId,
 }: ListUsersParams) {
@@ -430,6 +475,7 @@ async function listUsersService({
     ...(municipalityId && { municipalityId }),
     ...(typeof isActive === "boolean" && { isActive }),
     ...(departmentId && { departmentId }),
+    ...(municipalityFolder && { AND: await userMunicipalityFolderWhere(municipalityFolder) }),
 
     ...(search && {
       OR: [
@@ -460,9 +506,7 @@ async function listUsersService({
       where,
       skip,
       take: limit,
-      orderBy: {
-        createdAt: "desc",
-      },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       select: {
         id: true,
         name: true,
@@ -503,6 +547,7 @@ async function listUsersService({
       limit,
       total,
       totalPages: Math.ceil(total / limit),
+      ...(municipalityFolder && { municipalityFolder }),
     },
   };
 }
