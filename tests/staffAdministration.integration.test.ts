@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { UserRole } from "@prisma/client";
@@ -63,6 +63,19 @@ test("Admin gerencia secretarias e recupera acesso de servidores com troca obrig
   const other = await api("/departments", "POST", { name: "Outra secretaria", municipalityId: otherMunicipalityId }, admin.token);
   assert.equal(other.status, 201);
   assert.equal((await api(`/departments/${other.body.id}`, "GET", undefined, manager.token)).status, 404);
+  let cpf = String(randomInt(100000000, 999999999));
+  for (const length of [9, 10]) {
+    const sum = [...cpf].reduce((total, digit, index) => total + Number(digit) * (length + 1 - index), 0);
+    const check = (sum * 10) % 11;
+    cpf += check === 10 ? "0" : String(check);
+  }
+  const madeExecutor = await api("/users/executors", "POST", {
+    name: "Executor novo", email: `${prefix}.executor@test.local`, password,
+    cpf, departmentId: created.body.id,
+  }, admin.token);
+  if (madeExecutor.status === 201) users.push(madeExecutor.body.id);
+  assert.equal(madeExecutor.status, 201, JSON.stringify(madeExecutor.body));
+  assert.equal(madeExecutor.body.departmentId, created.body.id);
   const secretary = await actor("DEPARTMENT_MANAGER", municipalityId, created.body.id);
   const executor = await actor("EXECUTOR", municipalityId, created.body.id);
   const move = `/users/executors/${executor.user.id}/department`;

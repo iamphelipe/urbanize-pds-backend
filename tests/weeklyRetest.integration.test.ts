@@ -239,8 +239,9 @@ test("Relatório 3 / DEF03: administrador rejeita CPF inválido e cadastra gesto
   assert.equal(saved.municipalityId, municipalityId);
 });
 
-test("Urbanize 4 / DEF01 e DEF02: gestor gerencia Secretarias e catálogo; ADMIN mantém seu escopo", async () => {
-  assert.equal((await api("/departments")).status, 403);
+test("Urbanize 4 / DEF01 e DEF02: gestor e ADMIN gerenciam Secretarias conforme seu escopo", async () => {
+  assert.equal((await api("/departments")).status, 200);
+  assert.equal((await api("/departments", { name: "Sem município" }, "POST")).status, 400);
   const created = await api("/departments", {
     name: "Obras Reteste " + prefix,
     categories: [{ name: "Roçagem Reteste", description: "Corte de vegetação" }],
