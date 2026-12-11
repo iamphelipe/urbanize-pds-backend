@@ -1,3 +1,5 @@
+import { adminExecutorRoutes } from "./adminExecutorRoutes";
+import { staffTemporaryPasswordRoutes } from "./staffTemporaryPasswordRoutes";
 import { abuseReportRoutes } from "./abuseReportRoutes";
 import { managementReportRoutes } from "./managementReportRoutes";
 import { mobileAppleChallenge, mobileAppleAuthentication, completeMobileAppleRegistration, verifyMobileAppleAccountLink, resendMobileAppleAccountLinkCode } from "../controllers/appleAuthController";
@@ -172,6 +174,8 @@ import {
 } from "../middlewares/rateLimitMiddleware";
 
 const routes = Router();
+routes.use(staffTemporaryPasswordRoutes);
+routes.use(adminExecutorRoutes);
 routes.use(abuseReportRoutes);
 routes.use("/reports/management", managementReportRoutes);
 
@@ -371,7 +375,7 @@ routes.post(
 routes.post(
   "/users/executors",
   authMiddleware,
-  roleMiddleware(["DEPARTMENT_MANAGER"]),
+  roleMiddleware(["ADMIN", "DEPARTMENT_MANAGER"]),
   adminActionRateLimit,
   createExecutor,
 );
@@ -546,7 +550,7 @@ routes.put(
 routes.post(
   "/departments",
   authMiddleware,
-  roleMiddleware(["MANAGER"]),
+  roleMiddleware(["ADMIN", "MANAGER"]),
   adminActionRateLimit,
   createDepartment,
 );
@@ -554,7 +558,7 @@ routes.post(
 routes.post(
   "/departments/:id/managers",
   authMiddleware,
-  roleMiddleware(["MANAGER"]),
+  roleMiddleware(["ADMIN", "MANAGER"]),
   adminActionRateLimit,
   createDepartmentManager,
 );
@@ -562,7 +566,7 @@ routes.post(
 routes.get(
   "/departments",
   authMiddleware,
-  roleMiddleware(["MANAGER"]),
+  roleMiddleware(["ADMIN", "MANAGER"]),
   listDepartments,
 );
 
@@ -576,14 +580,14 @@ routes.get(
 routes.get(
   "/departments/:id",
   authMiddleware,
-  roleMiddleware(["MANAGER"]),
+  roleMiddleware(["ADMIN", "MANAGER"]),
   findDepartmentById,
 );
 
 routes.patch(
   "/departments/:id",
   authMiddleware,
-  roleMiddleware(["MANAGER"]),
+  roleMiddleware(["ADMIN", "MANAGER"]),
   adminActionRateLimit,
   updateDepartment,
 );

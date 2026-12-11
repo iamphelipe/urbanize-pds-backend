@@ -1,3 +1,5 @@
+import { AppError } from "../errors/AppError";
+import { prisma } from "../lib/prisma";
 import { Request, Response } from "express";
 
 import {
@@ -26,9 +28,17 @@ function getManagerMunicipalityId(request: Request) {
   return municipalityId;
 }
 
+async function resolveDepartmentMunicipality(request: Request, id: string) {
+  if (request.user.role !== "ADMIN") return getManagerMunicipalityId(request);
+  const department = await prisma.department.findUnique({ where: { id }, select: { municipalityId: true } });
+  if (!department) throw new AppError(404, "Secretaria não encontrada.");
+  return department.municipalityId;
+}
+
 async function create(request: Request, response: Response) {
-  const municipalityId = getManagerMunicipalityId(request);
   const body = createDepartmentSchema.parse(request.body);
+  const municipalityId = request.user.role === "ADMIN" ? body.municipalityId : getManagerMunicipalityId(request);
+  if (!municipalityId) throw new AppError(400, "Selecione o município da secretaria.");
 
   const department = await createDepartment(municipalityId, body);
 
@@ -36,8 +46,8 @@ async function create(request: Request, response: Response) {
 }
 
 async function list(request: Request, response: Response) {
-  const municipalityId = getManagerMunicipalityId(request);
   const query = listDepartmentsQuerySchema.parse(request.query);
+  const municipalityId = request.user.role === "ADMIN" ? query.municipalityId : getManagerMunicipalityId(request);
 
   const departments = await listDepartments(municipalityId, {
     page: query.page,
@@ -50,8 +60,8 @@ async function list(request: Request, response: Response) {
 }
 
 async function findById(request: Request, response: Response) {
-  const municipalityId = getManagerMunicipalityId(request);
   const { id } = departmentIdParamSchema.parse(request.params);
+  const municipalityId = await resolveDepartmentMunicipality(request, id);
 
   const department = await findDepartmentById(municipalityId, id);
 
@@ -59,8 +69,8 @@ async function findById(request: Request, response: Response) {
 }
 
 async function update(request: Request, response: Response) {
-  const municipalityId = getManagerMunicipalityId(request);
   const { id } = departmentIdParamSchema.parse(request.params);
+  const municipalityId = await resolveDepartmentMunicipality(request, id);
   const body = updateDepartmentSchema.parse(request.body);
 
   const department = await updateDepartment(municipalityId, id, body);

@@ -61,6 +61,20 @@ export async function createRefreshToken(userId: string) {
   );
 }
 
+// Serialize login with a password reset so an old password cannot mint a
+// refresh token after the Admin has already revoked the previous sessions.
+export async function createRefreshTokenForPasswordLogin(userId: string, sessionVersion: number) {
+  return prisma.$transaction(async (tx) => {
+    const [current] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "User"
+      WHERE id = ${userId} AND "sessionVersion" = ${sessionVersion}
+        AND "isActive" AND "accountStatus" = 'ACTIVE' AND "temporaryPasswordExpiresAt" IS NULL
+      FOR UPDATE
+    `;
+    return current ? createRefreshTokenWithRepository(tx, userId) : null;
+  });
+}
+
 export async function findValidRefreshToken(token: string) {
   const tokenHash = hashRefreshToken(token);
 
@@ -73,6 +87,7 @@ export async function findValidRefreshToken(token: string) {
       },
       user: {
         isActive: true,
+        temporaryPasswordExpiresAt: null,
         accountStatus: UserAccountStatus.ACTIVE,
       },
     },
@@ -196,7 +211,7 @@ export async function rotateRefreshToken(token: string) {
       return null;
     }
 
-    if (!storedToken.user.isActive) {
+    if (!storedToken.user.isActive || storedToken.user.temporaryPasswordExpiresAt) {
       await revokeAllUserRefreshTokensWithRepository(
         tx,
         storedToken.userId,

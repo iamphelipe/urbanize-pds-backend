@@ -194,6 +194,7 @@ model User {
   sessionVersion  Int               @default(0)
   emailVerifiedAt DateTime?
   requestSuspendedUntil DateTime?
+  temporaryPasswordExpiresAt DateTime?
   abuseReports ServiceRequestAbuseReport[] @relation("AbuseReportReporter")
   reviewedAbuseReports ServiceRequestAbuseReport[] @relation("AbuseReportReviewer")
 

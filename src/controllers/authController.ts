@@ -129,7 +129,11 @@ async function resetPasswordWithRecoveryController(
 async function login(request: Request, response: Response) {
   const data = loginSchema.parse(request.body);
 
-  const result = await loginUser(data.email, data.password);
+  const result = await loginUser(data.email, data.password, true);
+  if (result.passwordChangeRequired) {
+    setSessionNoStoreHeaders(response);
+    return response.json(result);
+  }
 
   response.cookie(
     REFRESH_TOKEN_COOKIE_NAME,
@@ -137,7 +141,7 @@ async function login(request: Request, response: Response) {
     getRefreshTokenCookieOptions(),
   );
 
-  const { refreshToken, ...safeResult } = result;
+  const { refreshToken, passwordChangeRequired: _passwordChangeRequired, ...safeResult } = result;
 
   setSessionNoStoreHeaders(response);
 

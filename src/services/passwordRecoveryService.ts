@@ -396,6 +396,7 @@ async function resetPasswordWithRecovery({
       },
       data: {
         password: passwordHash,
+        temporaryPasswordExpiresAt: null,
         sessionVersion: {
           increment: 1,
         },
