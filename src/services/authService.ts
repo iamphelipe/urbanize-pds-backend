@@ -1,3 +1,4 @@
+import { createStaffPasswordChangeTicket } from "./staffTemporaryPasswordService";
 import { prisma } from "../lib/prisma";
 import { hashPassword } from "../utils/hash";
 import {
@@ -18,6 +19,7 @@ import { AppError } from "../errors/AppError";
 import { cpfSchema } from "../validators/cpfValidator";
 import {
   createRefreshToken,
+  createRefreshTokenForPasswordLogin,
   revokeRefreshToken,
   rotateRefreshToken,
 } from "./refreshTokenService";
@@ -527,7 +529,7 @@ async function verifyCitizenEmailRegistration(email: string, code: string) {
   };
 }
 
-async function loginUser(email: string, password: string) {
+async function loginUser(email: string, password: string, panel = false) {
   const normalizedEmail = normalizeUserEmail(email);
 
   const user = await prisma.user.findUnique({
@@ -629,11 +631,21 @@ async function loginUser(email: string, password: string) {
     );
   }
 
-  const accessToken = generateAccessToken(user);
+  if (user.temporaryPasswordExpiresAt) {
+    const ticket = createStaffPasswordChangeTicket({
+      id: user.id, role: user.role, sessionVersion: user.sessionVersion,
+      temporaryPasswordExpiresAt: user.temporaryPasswordExpiresAt,
+    });
+    if (!panel) throw new AppError(403, "Entre no painel web para trocar a senha temporária.");
+    return { passwordChangeRequired: true as const, ticket };
+  }
 
-  const refreshToken = await createRefreshToken(user.id);
+  const accessToken = generateAccessToken(user);
+  const refreshToken = await createRefreshTokenForPasswordLogin(user.id, user.sessionVersion);
+  if (!refreshToken) throw new AppError(401, "A sessão mudou. Entre novamente.");
 
   return {
+    passwordChangeRequired: false as const,
     token: accessToken,
     accessToken,
     refreshToken,

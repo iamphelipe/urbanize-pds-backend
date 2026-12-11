@@ -229,6 +229,7 @@ async function ensureActiveMunicipality(municipalityId: string) {
 }
 
 const departmentWithCategoriesInclude = {
+  municipality: { select: { id: true, name: true, state: true } },
   serviceCategories: {
     where: {
       isActive: true,
@@ -312,7 +313,7 @@ async function createDepartment(
 }
 
 async function listDepartments(
-  municipalityId: string,
+  municipalityId: string | undefined,
   filters: ListDepartmentsFilters,
 ) {
   const { page, limit, search, isActive } = filters;

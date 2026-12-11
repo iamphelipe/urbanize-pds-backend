@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { AppError } from "../errors/AppError";
+import { prisma } from "../lib/prisma";
 import { Request, Response } from 'express';
 import { UserRole } from '@prisma/client';
 import {
@@ -45,32 +48,35 @@ export async function createDepartmentManager(
   const { id: departmentId } = departmentIdParamSchema.parse(request.params);
   const body = createDepartmentManagerSchema.parse(request.body);
 
-  if (!request.user.municipalityId) {
-    throw new Error("Gestor não está vinculado a nenhum município");
-  }
+  const municipalityId = request.user.role === "ADMIN"
+    ? (await prisma.department.findUnique({ where: { id: departmentId }, select: { municipalityId: true } }))?.municipalityId
+    : request.user.municipalityId;
+  if (!municipalityId) throw new AppError(404, "Secretaria não encontrada no município.");
 
   const departmentManager = await createDepartmentManagerService({
-    ...body,
-    managerMunicipalityId: request.user.municipalityId,
-    departmentId,
+    ...body, managerMunicipalityId: municipalityId, departmentId,
   });
 
   return response.status(201).json(departmentManager);
 }
 
 export async function createExecutor(request: Request, response: Response) {
-  const body = createExecutorSchema.parse(request.body);
+  const body = request.user.role === "ADMIN"
+    ? createExecutorSchema.extend({ departmentId: z.uuid() }).parse(request.body)
+    : createExecutorSchema.parse(request.body);
 
-  if (!request.user.municipalityId || !request.user.departmentId) {
-    throw new Error(
-      "Responsável não está vinculado a um município e uma secretaria",
-    );
+  let municipalityId = request.user.municipalityId;
+  let departmentId = request.user.departmentId;
+  if (request.user.role === "ADMIN") {
+    departmentId = z.uuid().parse(request.body?.departmentId);
+    municipalityId = (await prisma.department.findUnique({
+      where: { id: departmentId }, select: { municipalityId: true },
+    }))?.municipalityId;
   }
+  if (!municipalityId || !departmentId) throw new AppError(404, "Secretaria não encontrada.");
 
   const executor = await createExecutorService({
-    ...body,
-    departmentManagerMunicipalityId: request.user.municipalityId,
-    departmentManagerDepartmentId: request.user.departmentId,
+    ...body, departmentManagerMunicipalityId: municipalityId, departmentManagerDepartmentId: departmentId,
   });
 
   return response.status(201).json(executor);

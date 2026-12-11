@@ -61,6 +61,7 @@ export async function authenticateUserSession(
       accountStatus: true,
       departmentId: true,
       sessionVersion: true,
+      temporaryPasswordExpiresAt: true,
       municipality: {
         select: {
           status: true,
@@ -80,6 +81,10 @@ export async function authenticateUserSession(
 
   if (user.accountStatus !== UserAccountStatus.ACTIVE) {
     throw new AppError(401, "Conta indisponível");
+  }
+
+  if (user.temporaryPasswordExpiresAt) {
+    throw new AppError(401, "Troque a senha temporária no painel web");
   }
 
   if (claims.role !== user.role) {
