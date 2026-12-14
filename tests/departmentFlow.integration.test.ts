@@ -2464,6 +2464,48 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
     assert.equal(result.httpStatus, 403, JSON.stringify(result.body));
   });
 
+  it("confirma retries offline sem duplicar a conclusão e rejeita versão ou conta incorreta", async () => {
+    const request = await prisma.serviceRequest.create({
+      data: {
+        description: "Conclusão registrada sem conexão",
+        latitude: -16.6869,
+        longitude: -49.2648,
+        street: "Rua de Teste",
+        district: "Centro",
+        city: "municipio de teste a",
+        state: "GO",
+        citizenId: citizen.id,
+        municipalityId: municipalityAId,
+        departmentId: departmentA1Id,
+        status: ServiceRequestStatus.IN_PROGRESS,
+        executors: { create: { executorId: executorA1.id, assignedById: departmentManagerA1.id } },
+      },
+    });
+    const completionId = randomUUID();
+    const endpoint = `/api/service-requests/${request.id}/complete`;
+    function submit(ownerId: string, updatedAt: string) {
+      const body = new FormData();
+      body.set("clientCompletionId", completionId);
+      body.set("completionOwnerId", ownerId);
+      body.set("requestUpdatedAt", updatedAt);
+      body.set("note", "Observação salva offline");
+      return api(endpoint, { method: "PATCH", headers: authHeaders(executorA1Token), body });
+    }
+
+    const date = request.updatedAt.toISOString();
+    assert.equal((await submit(randomUUID(), date)).httpStatus, 403);
+    assert.equal((await submit(executorA1.id, new Date(0).toISOString())).httpStatus, 409);
+    const first = await submit(executorA1.id, date);
+    assert.equal(first.httpStatus, 200, JSON.stringify(first.body));
+    assert.equal(first.body.completion.id, completionId);
+
+    const replay = await submit(executorA1.id, date);
+    assert.equal(replay.httpStatus, 200, JSON.stringify(replay.body));
+    assert.equal(replay.body.completionId, completionId);
+    assert.equal(await prisma.serviceRequestCompletion.count({ where: { serviceRequestId: request.id } }), 1);
+    assert.equal(await prisma.serviceRequestHistory.count({ where: { serviceRequestId: request.id } }), 1);
+  });
+
   it("preserva tentativas e evidências após rejeição e aprovação", async (context) => {
     const filesBefore = new Set(await listCompletionUploadFiles());
 

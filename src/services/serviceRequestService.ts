@@ -61,6 +61,8 @@ interface ListServiceRequestsFilters {
 
 interface CompleteExecutorServiceRequestData {
   serviceRequestId: string;
+  clientCompletionId?: string;
+  requestUpdatedAt?: string;
   executorId: string;
   imageUrls: string[];
   note?: string;
@@ -2490,8 +2492,19 @@ async function listExecutorServiceRequests(
   };
 }
 
+async function findExecutorCompletionReceipt(serviceRequestId: string, executorId: string, clientCompletionId: string) {
+  const completion = await prisma.serviceRequestCompletion.findFirst({
+    where: { id: clientCompletionId, serviceRequestId, executorId },
+    select: { id: true },
+  });
+
+  return completion ? { id: serviceRequestId, completionId: completion.id } : null;
+}
+
 async function completeExecutorServiceRequestService({
   serviceRequestId,
+  clientCompletionId,
+  requestUpdatedAt,
   executorId,
   imageUrls,
   note,
@@ -2533,7 +2546,10 @@ async function completeExecutorServiceRequestService({
     );
   }
 
-  if (serviceRequest.status !== ServiceRequestStatus.IN_PROGRESS) {
+  if (
+    serviceRequest.status !== ServiceRequestStatus.IN_PROGRESS ||
+    (requestUpdatedAt && serviceRequest.updatedAt.toISOString() !== requestUpdatedAt)
+  ) {
     throw new AppError(409, conflictMessage);
   }
 
@@ -2590,6 +2606,7 @@ async function completeExecutorServiceRequestService({
 
     await tx.serviceRequestCompletion.create({
       data: {
+        ...(clientCompletionId && { id: clientCompletionId }),
         serviceRequestId: serviceRequest.id,
         attemptNumber: nextAttemptNumber,
         executorId,
@@ -3062,6 +3079,7 @@ export {
   removeExecutorFromServiceRequest,
   listExecutorServiceRequests,
   completeExecutorServiceRequestService,
+  findExecutorCompletionReceipt,
   forwardServiceRequestToDepartment,
   validateDepartmentCompletion,
   returnServiceRequestToManager,

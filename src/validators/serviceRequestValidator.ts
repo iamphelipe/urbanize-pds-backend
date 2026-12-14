@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { ServiceRequestPriority, ServiceRequestStatus } from "@prisma/client";
 
+export const executorCompletionSyncSchema = z.object({
+  clientCompletionId: z.uuid(),
+  completionOwnerId: z.uuid(),
+  requestUpdatedAt: z.iso.datetime(),
+});
+
 export const createServiceRequestSchema = z.object({
   description: z
     .string()

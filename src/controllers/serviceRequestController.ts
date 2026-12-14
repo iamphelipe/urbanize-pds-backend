@@ -1,9 +1,11 @@
 import { validateUploadedImages } from "../config/multer";
 import fs from "node:fs/promises";
+import { AppError } from "../errors/AppError";
 import type { NextFunction, Request, Response } from "express";
 
 import {
   createServiceRequestSchema,
+  executorCompletionSyncSchema,
   updateServiceRequestStatusSchema,
   listServiceRequestsQuerySchema,
   listServiceRequestsQueueQuerySchema,
@@ -36,6 +38,7 @@ import {
   removeExecutorFromServiceRequest,
   listExecutorServiceRequests,
   completeExecutorServiceRequestService,
+  findExecutorCompletionReceipt,
   forwardServiceRequestToDepartment,
   validateDepartmentCompletion,
   returnServiceRequestToManager,
@@ -459,6 +462,7 @@ async function completeServiceRequestController(
   let uploadedObjectKeys: string[] = [];
   let rollbackTaskIds: string[] = [];
   let databaseCommitted = false;
+  let sync: { id: string; executorId: string; clientCompletionId: string; requestUpdatedAt: string } | undefined;
 
   try {
     const executorId = req.user.id;
@@ -466,6 +470,24 @@ async function completeServiceRequestController(
     const departmentData = mode === "SECRETARY"
       ? departmentExecutionCompletionSchema.parse(req.body)
       : null;
+
+    if (mode === "EXECUTOR" && (
+      req.body?.clientCompletionId !== undefined ||
+      req.body?.completionOwnerId !== undefined ||
+      req.body?.requestUpdatedAt !== undefined
+    )) {
+      const { clientCompletionId, completionOwnerId, requestUpdatedAt } =
+        executorCompletionSyncSchema.parse(req.body);
+      if (completionOwnerId !== executorId) {
+        throw new AppError(403, "Este envio foi salvo em outra conta de executor.");
+      }
+      sync = { id, executorId, clientCompletionId, requestUpdatedAt };
+      const receipt = await findExecutorCompletionReceipt(id, executorId, clientCompletionId);
+      if (receipt) {
+        await removeUploadedFiles(uploadedFiles);
+        return res.json(receipt);
+      }
+    }
 
     const note = typeof req.body?.note === "string" ? req.body.note : undefined;
 
@@ -504,6 +526,8 @@ async function completeServiceRequestController(
     ) : await completeExecutorServiceRequestService({
       serviceRequestId: id,
       executorId,
+      clientCompletionId: sync?.clientCompletionId,
+      requestUpdatedAt: sync?.requestUpdatedAt,
       imageUrls,
       note,
       mediaStorageRollbackTaskIds: rollbackTaskIds,
@@ -524,6 +548,14 @@ async function completeServiceRequestController(
       );
     }
     await removeUploadedFiles(uploadedFiles);
+
+    // Outra tentativa pode ter confirmado o mesmo envio enquanto esta aguardava.
+    if (sync && !databaseCommitted) {
+      const receipt = await findExecutorCompletionReceipt(sync.id, sync.executorId, sync.clientCompletionId)
+        .catch(() => null);
+      if (receipt) return res.json(receipt);
+    }
+
     return next(error);
   }
 }
