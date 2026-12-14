@@ -3,6 +3,7 @@ import { MunicipalityStatus, Prisma } from "@prisma/client";
 import { AppError } from "../errors/AppError";
 
 import { prisma } from "../lib/prisma";
+import { formatDepartmentName } from "../utils/departmentName";
 
 interface DepartmentCategoryInput {
   id?: string;
@@ -35,34 +36,6 @@ function isUniqueConstraintError(error: unknown) {
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === "P2002"
   );
-}
-
-const lowercaseDepartmentWords = new Set(["de", "da", "do", "das", "dos", "e"]);
-
-function capitalizeDepartmentWord(value: string) {
-  if (!value) {
-    return value;
-  }
-
-  return value.charAt(0).toLocaleUpperCase("pt-BR") + value.slice(1);
-}
-
-function formatDepartmentName(value: string) {
-  return value
-    .trim()
-    .toLocaleLowerCase("pt-BR")
-    .split(/\s+/)
-    .map((word, index) => {
-      if (index > 0 && lowercaseDepartmentWords.has(word)) {
-        return word;
-      }
-
-      return word
-        .split("-")
-        .map((part) => capitalizeDepartmentWord(part))
-        .join("-");
-    })
-    .join(" ");
 }
 
 function formatServiceCategoryName(value: string) {
