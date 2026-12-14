@@ -764,7 +764,7 @@ routes.get(
 routes.get(
   "/service-requests/map",
   authMiddleware,
-  roleMiddleware(["ADMIN", "MANAGER"]),
+  roleMiddleware(["ADMIN", "MANAGER", "DEPARTMENT_MANAGER"]),
   listMap,
 );
 

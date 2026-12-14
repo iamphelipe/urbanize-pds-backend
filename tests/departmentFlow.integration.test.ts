@@ -1572,6 +1572,33 @@ describe("fluxo de secretarias", { concurrency: false }, () => {
     assert.equal(resultB.body.meta.total, 1);
   });
 
+  it("limita o mapa do responsável à própria secretaria e bloqueia o executor", async () => {
+    const [secretariaA1, secretariaA2, executor] = await Promise.all([
+      api("/api/service-requests/map?" + new URLSearchParams({
+        departmentId: departmentA2Id,
+        municipalityId: municipalityBId,
+      }), { headers: authHeaders(departmentManagerA1Token) }),
+      api("/api/service-requests/map", {
+        headers: authHeaders(departmentManagerA2Token),
+      }),
+      api("/api/service-requests/map", {
+        headers: authHeaders(executorA1Token),
+      }),
+    ]);
+
+    assert.equal(secretariaA1.httpStatus, 200, JSON.stringify(secretariaA1.body));
+    assert.equal(secretariaA2.httpStatus, 200, JSON.stringify(secretariaA2.body));
+    assert.deepEqual(
+      secretariaA1.body.map((item: { id: string }) => item.id),
+      [scopedRequestA1Id],
+    );
+    assert.deepEqual(
+      secretariaA2.body.map((item: { id: string }) => item.id),
+      [scopedRequestA2Id],
+    );
+    assert.equal(executor.httpStatus, 403);
+  });
+
   it("lista pontos do mapa no escopo municipal sem expor dados do cidadão", async () => {
     const [resultA, resultB] = await Promise.all([
       api("/api/service-requests/map", {
